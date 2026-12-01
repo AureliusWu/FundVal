@@ -101,3 +101,14 @@ test('explains expired and missing source time without claiming there is no reas
   assert.equal(quoteReasonSummary(['source_time_expired'], 'stale'), '行情时间已过期');
   assert.equal(quoteReasonSummary(['source_time_missing'], 'stale'), '数据源未提供行情时间，无法确认新鲜度');
 });
+
+test('does not normalize invalid source or official dates in the visible quote', () => {
+  for (const observedAt of ['2026-02-30 14:31', '2026-02-30', '2026-08-27T24:00:00+08:00']) {
+    const view = createQuotePresentation({ status: 'stale', observedAt, fetchedAt: observedAt }, { now: NOW });
+    assert.equal(view.dataTimeLabel, '--', observedAt);
+    assert.equal(view.sourceTimeLabel, '--', observedAt);
+    assert.equal(view.fetchedTimeLabel, '--', observedAt);
+  }
+  assert.equal(formatQuoteDataTime({ status: 'official', officialNavDate: '2026-02-30' }), '--');
+  assert.equal(formatQuoteDataTime({ status: 'official', officialNavDate: '2026-02-28' }), '2026-02-28');
+});

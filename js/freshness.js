@@ -2,6 +2,7 @@ import {
   classifyMarketKind,
 } from './runtime/market-session.js';
 import { marketClock, marketRefreshDelay } from './runtime/market-clock.js';
+import { parseQuoteTimestamp } from './runtime/quote-contract.js';
 
 const MINUTE = 60 * 1000;
 export const MAX_FUTURE_SOURCE_SKEW_MS = 5 * MINUTE;
@@ -10,15 +11,8 @@ export function parseChinaSourceTime(value) {
   const text = String(value || '').trim();
   const match = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
   if (!match) return null;
-  const [, year, month, day, hour = '15', minute = '0', second = '0'] = match;
-  // Date.parse normalizes impossible dates (for example February 30) and 24:00.
-  // Reject those source clocks rather than turning them into a current quote.
-  const calendar = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
-  if (calendar.getUTCFullYear() !== Number(year) || calendar.getUTCMonth() + 1 !== Number(month)
-    || calendar.getUTCDate() !== Number(day) || Number(hour) > 23 || Number(minute) > 59 || Number(second) > 59) return null;
-  const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:${minute.padStart(2, '0')}:${second.padStart(2, '0')}+08:00`;
-  const timestamp = Date.parse(iso);
-  return Number.isFinite(timestamp) ? timestamp : null;
+  const [, year, month, day, hour = '15', minute = '00', second = '00'] = match;
+  return parseQuoteTimestamp(`${year}-${month}-${day} ${hour}:${minute}:${second}`);
 }
 
 export function classifyFundMarket(name) {
