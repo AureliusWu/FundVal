@@ -1,5 +1,6 @@
 import {
   normalizeConfidence,
+  normalizeQuoteDate,
   parseQuoteTimestamp,
   quoteStatusLabel,
   quoteValueKindLabel,
@@ -83,30 +84,19 @@ function dateDayIndex(parts) {
   return Math.floor(Date.UTC(parts.year, parts.month - 1, parts.day) / 86_400_000);
 }
 
-function timestampOf(value) {
-  const quoteTimestamp = parseQuoteTimestamp(value);
-  if (quoteTimestamp != null) return quoteTimestamp;
-  const timestamp = Date.parse(String(value || ''));
-  return Number.isFinite(timestamp) ? timestamp : null;
-}
-
 export function formatQuoteDateTime(value) {
-  const text = String(value || '').trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
-  const timestamp = timestampOf(text);
-  if (timestamp == null) return '--';
+  const timestamp = parseQuoteTimestamp(value);
+  if (timestamp == null) return normalizeQuoteDate(value) ?? '--';
   const parts = chinaParts(timestamp);
   return `${dateKey(parts)} ${parts.hour}:${parts.minute}:${parts.second}`;
 }
 
 export function formatQuoteDataTime(quote, { now = Date.now() } = {}) {
   if (quote?.status === 'official' || quote?.valueKind === 'official_nav') {
-    return String(quote?.officialNavDate || '').trim() || '--';
+    return normalizeQuoteDate(quote?.officialNavDate) ?? '--';
   }
-  const raw = String(quote?.observedAt || '').trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  const timestamp = timestampOf(raw);
-  if (timestamp == null) return '--';
+  const timestamp = parseQuoteTimestamp(quote?.observedAt);
+  if (timestamp == null) return normalizeQuoteDate(quote?.observedAt) ?? '--';
   const source = chinaParts(timestamp);
   const current = chinaParts(finiteNow(now));
   const difference = dateDayIndex(current) - dateDayIndex(source);
@@ -168,7 +158,7 @@ export function createQuotePresentation(quote, { now = Date.now(), shares = null
   if (!trustParts.length && status === 'stale') trustParts.push('当前数据源未更新');
   if (!trustParts.length && status === 'unavailable') trustParts.push('无可用数据源');
 
-  const officialNavDate = String(safeQuote.officialNavDate || '').trim() || null;
+  const officialNavDate = normalizeQuoteDate(safeQuote.officialNavDate);
   const sourceId = String(safeQuote.sourceId || 'unknown').trim() || 'unknown';
   const reasonSummary = quoteReasonSummary(safeQuote.reasonCodes, status);
   const kindLabel = status === 'unavailable'

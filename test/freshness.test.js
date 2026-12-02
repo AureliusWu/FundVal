@@ -4,6 +4,18 @@ import { buildFreshness, classifyFundMarket, marketState, MAX_FUTURE_SOURCE_SKEW
 
 test('parses upstream China time without replacing it with request time', () => {
   assert.equal(new Date(parseChinaSourceTime('2026-07-22 14:31')).toISOString(), '2026-07-22T06:31:00.000Z');
+  assert.equal(new Date(parseChinaSourceTime('2028-2-29')).toISOString(), '2028-02-29T07:00:00.000Z');
+});
+
+test('rejects rolled-over dates and times instead of treating them as current', () => {
+  for (const value of ['2026-02-30 14:31', '2026-02-29 14:31', '2026-04-31 14:31',
+    '2026-07-22 24:00', '2026-07-22 14:60', '2026-07-22 14:31:60']) {
+    assert.equal(parseChinaSourceTime(value), null, value);
+  }
+  const normalizedDay = Date.parse('2026-03-02T06:32:00Z');
+  const invalid = buildFreshness({ sourceTime: '2026-02-30 14:31', source: 'quote', market: 'cn' }, normalizedDay);
+  assert.equal(invalid.status, 'stale');
+  assert.equal(invalid.ageSeconds, null);
 });
 
 test('distinguishes markets and their refresh windows', () => {
