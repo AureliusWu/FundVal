@@ -21,13 +21,19 @@
 
 ## 开发与验证
 
+本地使用与 [CI](.github/workflows/ci.yml) 一致的 Node.js `24.14.0`（见 `.node-version`）与 npm `11.9.0`。从仓库根目录安装锁定依赖，避免运行其余依赖的安装脚本：
+
 ```bash
-npm ci
+node scripts/dependency-install-policy.mjs
+npm ci --ignore-scripts --registry=https://registry.npmjs.org
+node scripts/dependency-install-policy.mjs
+node node_modules/esbuild/install.js
 npm test
 npm run check
 npm run build
-npm run test:e2e
 ```
+
+本地预览运行 `npm run serve`，访问 `http://127.0.0.1:4173/`。浏览器回归依赖 Chrome；已装 Chrome 时，关闭本地预览后可运行 `npm run test:e2e`。CI 的 Chrome 安装与完整回归命令见工作流。
 
 ## AI / 维护者入口
 
