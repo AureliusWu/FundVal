@@ -61,6 +61,8 @@
 
 ## 开发规则
 
+- Node 和 npm 版本以 `.node-version` 与 `package.json` 为准。按 CI 的顺序审查 `package-lock.json`，禁用通用安装脚本后单独运行 esbuild 的受审查安装入口。
+
 - 保持零框架和基础页面零启动负担；V14 主 OCR 为固定版本的 PaddleOCR JS 0.4.2 + PP-OCRv6 tiny，Tesseract 仅作降级/回归。所有 OCR 资产只可在用户选择截图后按需加载，不能加入首屏或 SW `CORE` 预缓存。
 - 涨跌幅允许为负数或 0，不能用只适合净值/价格的可用性判断。
 - 修改估值、持仓、同步、SW 缓存时，必须同时考虑失败降级、旧缓存、离线和移动端展示。
