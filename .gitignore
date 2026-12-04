@@ -3,3 +3,7 @@ site/
 npm-debug.log*
 .claude/
 android/out/
+.env
+.env.*
+!.env.example
+Thumbs.db

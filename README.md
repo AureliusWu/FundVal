@@ -21,13 +21,21 @@
 
 ## 开发与验证
 
+使用 `.node-version` 指定的 Node.js 24.14.0 和 `package.json` 指定的 npm 11.9.0。首次验证按 [CI 工作流](.github/workflows/ci.yml) 安装锁定依赖，再安装浏览器执行端到端测试。
+
 ```bash
-npm ci
+node scripts/dependency-install-policy.mjs
+npm ci --ignore-scripts
+node scripts/dependency-install-policy.mjs
+node node_modules/esbuild/install.js
 npm test
 npm run check
 npm run build
+npx --no-install playwright install chrome
 npm run test:e2e
 ```
+
+Android APK 的 JDK、SDK、签名和构建入口见 [Android 构建说明](android/README.md)。
 
 ## AI / 维护者入口
 
