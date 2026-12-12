@@ -1564,13 +1564,30 @@ function renderHoldingsList() {
     return;
   }
   list.innerHTML = holdings.filter(h => !h.deleted).map(h => `
-    <div class="holding-item" data-action="edit-fund" data-code="${esc(h.code)}" style="cursor:pointer">
-      <div>
-        <div class="h-name">${esc(h.name||h.code)}</div>
-        <div class="h-detail">${h.code} · ${h.shares}份 · 成本${h.cost == null ? '未知' : h.cost}</div>
-      </div>
+    <div class="holding-item" data-code="${esc(h.code)}">
+      <button class="holding-edit" type="button" data-action="edit-fund" data-code="${esc(h.code)}">
+        <span class="h-name">${esc(h.name || h.code)}</span>
+        <span class="h-detail">${h.code} · ${h.shares}份 · 成本${h.cost == null ? '未知' : h.cost}</span>
+        <span class="h-edit-label">编辑</span>
+      </button>
       <button class="del-btn" type="button" data-action="delete-fund" data-code="${esc(h.code)}" aria-label="删除 ${esc(h.name || h.code)}">×</button>
     </div>`).join('');
+}
+
+function clearHoldingError() {
+  const field = document.querySelector('.add-form [aria-invalid]');
+  if (!field) return;
+  field.removeAttribute('aria-invalid');
+  field.removeAttribute('aria-describedby');
+  document.getElementById('holding-error').textContent = '';
+}
+
+function holdingError(id, message) {
+  const field = document.getElementById(id);
+  document.getElementById('holding-error').textContent = message;
+  field.setAttribute('aria-invalid', 'true');
+  field.setAttribute('aria-describedby', 'holding-error');
+  field.focus();
 }
 
 function editFund(code) {
@@ -1578,6 +1595,8 @@ function editFund(code) {
   if (hasUnsavedHoldingEditorInput() && !confirm('放弃当前未保存的输入？')) return;
   const fund = holdings.find(h => h.code === code);
   if (!fund) return;
+  clearHoldingError();
+  document.getElementById('holding-title').textContent = '编辑基金';
   editingCode = code;
   editingSnapshot = { record: holdingsDocument?.holdings.find(row => row.fundCode === code), legacy: { ...fund } };
   document.getElementById('i-code').value = fund.code;
@@ -1588,10 +1607,13 @@ function editFund(code) {
   document.getElementById('add-btn').textContent = '✓ 保存修改';
   document.getElementById('cancel-edit-btn').style.display = 'block';
   switchPage('edit');
+  document.getElementById('i-name').focus();
 }
 
 function cancelEdit() {
   if (isSavingHolding) return;
+  clearHoldingError();
+  document.getElementById('holding-title').textContent = '添加基金';
   editingCode = null;
   editingSnapshot = null;
   document.getElementById('i-code').value = '';
@@ -1605,13 +1627,14 @@ function cancelEdit() {
 
 async function saveFund() {
   if (isSavingHolding) return;
+  clearHoldingError();
   const code = document.getElementById('i-code').value.trim();
   const name = document.getElementById('i-name').value.trim();
   const shares = toNonNegativeNumber(document.getElementById('i-shares').value);
   const cost = toNonNegativeNumber(document.getElementById('i-cost').value, { nullable: true });
-  if (!code || !/^\d{6}$/.test(code)) { showToast('请输入6位数字基金代码'); return; }
-  if (shares == null) { showToast('份额必须是非负数字'); return; }
-  if (cost === undefined) { showToast('成本净值需为非负数字，或留空表示未知'); return; }
+  if (!code || !/^\d{6}$/.test(code)) return holdingError('i-code', '请输入6位数字基金代码');
+  if (shares == null) return holdingError('i-shares', '份额必须是非负数字');
+  if (cost === undefined) return holdingError('i-cost', '成本净值需为非负数字，或留空表示未知');
 
   const baseline = editingCode ? editingSnapshot?.record
     : holdingsDocument?.holdings.find(row => row.fundCode === code) || null;
@@ -1676,6 +1699,8 @@ function showPagePanel(name) {
   document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
   page.classList.add('active');
   nav.classList.add('active');
+  document.querySelector('.nav-btn[aria-current]')?.removeAttribute('aria-current');
+  nav.setAttribute('aria-current', 'page');
   if (name==='edit') {
     renderHoldingsList();
     renderCloudStatus();
@@ -1974,6 +1999,9 @@ function handleAppAction(event) {
 
 function initActionBindings() {
   document.addEventListener('click', handleAppAction);
+  document.querySelector('.add-form').addEventListener('input', event => {
+    if (event.target.hasAttribute('aria-invalid')) clearHoldingError();
+  });
   document.getElementById('imp-file')?.addEventListener('change', importData);
   document.getElementById('gist-archive')?.addEventListener('change', selectCloudArchive);
   document.getElementById('gist-token')?.addEventListener('input', () => { cloudInputRevision += 1; });

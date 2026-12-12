@@ -86,26 +86,27 @@
       <button class="ocr-entry-btn" type="button" data-action="open-ocr">选择截图</button>
     </section>
 
-    <div class="sec-title">添加基金</div>
-    <div class="add-form">
+    <div class="sec-title" id="holding-title">添加基金</div>
+    <div class="add-form" role="group" aria-labelledby="holding-title">
       <div class="f-row">
-        <div class="f-label">基金代码（6位）</div>
+        <label class="f-label" for="i-code">基金代码（6位）</label>
         <input class="f-input" id="i-code" placeholder="例：110020" maxlength="6" inputmode="numeric">
       </div>
       <div class="f-row">
-        <div class="f-label">基金名称（可留空，自动获取）</div>
+        <label class="f-label" for="i-name">基金名称（可留空，自动获取）</label>
         <input class="f-input" id="i-name" placeholder="留空则自动获取">
       </div>
       <div class="f-grid">
         <div class="f-row">
-          <div class="f-label">持有份额</div>
+          <label class="f-label" for="i-shares">持有份额</label>
           <input class="f-input" id="i-shares" placeholder="0" inputmode="decimal">
         </div>
         <div class="f-row">
-          <div class="f-label">成本净值</div>
-          <input class="f-input" id="i-cost" placeholder="0.000" inputmode="decimal">
+          <label class="f-label" for="i-cost">成本净值</label>
+          <input class="f-input" id="i-cost" placeholder="留空表示未知" inputmode="decimal">
         </div>
       </div>
+      <div id="holding-error" role="alert"></div>
       <div class="edit-btns">
         <button class="add-btn" id="add-btn" type="button" data-action="save-fund">+ 添加</button>
         <button class="cancel-edit-btn" id="cancel-edit-btn" type="button" data-action="cancel-edit" style="display:none">取消编辑</button>
@@ -165,16 +166,16 @@
   </div>
 </div>
 
-<div class="bottom-nav">
-  <button class="nav-btn active" id="nav-market" type="button" data-action="switch-page" data-page="market">
-    <span class="nav-icon">📈</span>行情
+<nav class="bottom-nav" aria-label="主导航">
+  <button class="nav-btn active" id="nav-market" aria-current="page" type="button" data-action="switch-page" data-page="market">
+    <span class="nav-icon" aria-hidden="true">📈</span>行情
   </button>
   <button class="nav-btn" id="nav-edit" type="button" data-action="switch-page" data-page="edit">
-    <span class="nav-icon">⚙️</span>持仓
+    <span class="nav-icon" aria-hidden="true">⚙️</span>持仓
   </button>
-</div>
+</nav>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
 
 <script src="js/update-compat.js" defer></script>
 <script type="module" src="js/bootstrap.js"></script>
