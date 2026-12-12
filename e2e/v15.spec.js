@@ -167,6 +167,52 @@ async function readPwaCacheState(page) {
   throw lastError || new Error('pwa_cache_state_unavailable');
 }
 
+test('holding editor supports keyboard changes, persistent validation and narrow screens', async ({ context, page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await installHermeticNetwork(context);
+  await openApp(page);
+  await page.getByRole('button', { name: '持仓', exact: true }).click();
+  await expect(page.locator('#nav-edit')).toHaveAttribute('aria-current', 'page');
+  const code = page.getByLabel('基金代码（6位）');
+  const shares = page.getByLabel('持有份额', { exact: true });
+  const name = page.getByLabel('基金名称（可留空，自动获取）');
+  const cost = page.getByLabel('成本净值', { exact: true });
+  const submit = page.locator('#add-btn');
+  await submit.click();
+  await expect(code).toBeFocused();
+  await expect(code).toHaveAccessibleDescription('请输入6位数字基金代码');
+  await code.fill(TEST_FUND.code);
+  await expect(code).not.toHaveAttribute('aria-invalid');
+  await expect(page.locator('#holding-error')).toBeEmpty();
+  const longName = 'SyntheticLongName'.repeat(5);
+  await name.fill(longName);
+  await shares.fill('-1');
+  await submit.click();
+  await expect(shares).toBeFocused();
+  await expect(shares).toHaveAccessibleDescription('份额必须是非负数字');
+  await shares.fill('100');
+  await cost.fill('-1');
+  await submit.click();
+  await expect(cost).toBeFocused();
+  await expect(cost).toHaveAccessibleDescription('成本净值需为非负数字，或留空表示未知');
+  await cost.clear();
+  await submit.click();
+  const edit = page.getByRole('button', { name: /SyntheticLongName.*编辑/ });
+  await expect(edit).toContainText('成本未知');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await edit.press('Enter');
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue(longName);
+  await expect(page.getByRole('group', { name: '编辑基金' })).toBeVisible();
+  await expect(code).toBeDisabled();
+  await page.getByRole('button', { name: '取消编辑' }).click();
+  await expect(page.getByRole('group', { name: '添加基金' })).toBeVisible();
+  await expect(code).toBeEnabled();
+  await page.goBack();
+  await expect(page.locator('#nav-market')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#nav-edit')).not.toHaveAttribute('aria-current');
+});
+
 test('a quota failure preserves both saved holding and editable draft', async ({ context, page }) => {
   await installHermeticNetwork(context);
   await openApp(page);
