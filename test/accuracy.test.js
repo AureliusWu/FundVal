@@ -65,3 +65,61 @@ test('degrades malformed accuracy storage and non-array inputs without throwing'
   assert.deepEqual(settlePredictions({ unexpected: true }, '012920', '2026-07-10', 1), []);
   assert.equal(accuracyStats({ unexpected: true }).samples, 0);
 });
+
+const observation = {
+  code: '012920', prediction_date: '2026-07-10', target_nav_date: '2026-07-10', model_version: '1',
+  predicted_change: 0, actual_change: null, error: null, direction_correct: null, settled_at: null,
+};
+
+test('accuracy does not turn missing, string or non-finite observations into zero', () => {
+  const invalid = [null, undefined, '', '0', NaN, Infinity];
+  const rows = invalid.map(predicted_change => ({ ...observation, predicted_change }));
+  assert.deepEqual(settlePredictions(rows, observation.code, observation.target_nav_date, 1.25), rows);
+  for (const missing of invalid) {
+    assert.deepEqual(settlePredictions([observation], observation.code, observation.target_nav_date, missing),
+      [observation]);
+  }
+  const contaminated = [
+    { ...observation, predicted_change: null, actual_change: 1.25, error: -1.25, direction_correct: false },
+    { ...observation, actual_change: '0', error: 0, direction_correct: true },
+    { ...observation, actual_change: null, error: 0, direction_correct: true },
+  ];
+  assert.equal(accuracyStats(contaminated).samples, 0);
+  const settled = settlePredictions([observation], observation.code, observation.target_nav_date, 0);
+  assert.deepEqual(accuracyStats([...contaminated, ...settled]), {
+    samples: 1, mae: 0, bias: 0, directionRate: 100, p80: 0, confidence: 'collecting',
+  });
+});
+
+test('first finite prediction can replace an incomplete same-key row without changing a genuine observation', () => {
+  const archived = { ...observation, prediction_date: '2026-07-08', actual_change: 2, error: -2,
+    direction_correct: false, settled_at: '2026-07-09T15:00:00Z' };
+  const otherModel = { ...observation, model_version: '2', predicted_change: null };
+  const blank = { ...observation, predicted_change: null };
+  const first = { ...observation, recorded_at: '2026-07-10T06:30:00Z' };
+  const recorded = recordPrediction([archived, otherModel, blank], first);
+  assert.equal(recorded.length, 3);
+  assert.deepEqual(recorded.find(row => row.model_version === '1' && row.prediction_date === first.prediction_date), first);
+  assert.ok(recorded.includes(archived));
+  assert.ok(recorded.includes(otherModel));
+  assert.deepEqual(recordPrediction(recorded, { ...first, predicted_change: 2, recorded_at: 'later' }), recorded);
+  const formerlySettled = { ...blank, actual_change: 0.5, error: -0.5, settled_at: 'immutable' };
+  assert.deepEqual(recordPrediction([formerlySettled], first), [formerlySettled]);
+});
+
+test('only the correct official NAV can repair a malformed actual and existing observations are not rewritten', () => {
+  const invalidActual = { ...observation, target_nav_date: 'next', base_nav_date: '2026-07-09',
+    actual_change: '0.5', error: -0.5, settled_at: '2026-07-10T01:00:00Z' };
+  const published = { ...observation, actual_change: 0, error: 0, direction_correct: true,
+    settled_at: '2026-07-10T01:00:00Z' };
+  const rows = [invalidActual, published];
+  const recordedAt = '2026-07-10T02:00:00Z';
+  assert.deepEqual(settlePredictions(rows, observation.code, '2026-07-11', 1, recordedAt, '2026-07-10'), rows);
+  const [fixed, unchanged] = settlePredictions(rows, observation.code, '2026-07-10', 1, recordedAt, '2026-07-09');
+  assert.equal(fixed.actual_change, 1);
+  assert.equal(fixed.error, -1);
+  assert.equal(fixed.settled_at, recordedAt);
+  assert.equal(unchanged, published);
+  assert.equal(accuracyStats([{ ...published, error: -7, direction_correct: false }]).mae, 0);
+  assert.equal(accuracyStats([{ ...published, error: -7, direction_correct: false }]).directionRate, 100);
+});

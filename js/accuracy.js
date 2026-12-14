@@ -23,28 +23,50 @@ export function saveAccuracy(rows, storage = defaultStorage()) {
   return safeSetItem(KEY, JSON.stringify(normalizeAccuracyRows(rows)), storage);
 }
 
+function measuredAccuracy(predicted, actual) {
+  if (!Number.isFinite(predicted) || !Number.isFinite(actual)) return null;
+  const error = predicted - actual;
+  if (!Number.isFinite(error)) return null;
+  return { error, direction_correct: Math.sign(predicted) === Math.sign(actual) };
+}
+
 export function recordPrediction(rows, prediction) {
   const normalized = normalizeAccuracyRows(rows);
   if (!prediction || typeof prediction !== 'object' || Array.isArray(prediction)) return normalized;
-  const exists = normalized.some(row => row.code === prediction.code && row.prediction_date === prediction.prediction_date && row.model_version === prediction.model_version);
-  if (!exists) normalized.push({ ...prediction, actual_change: null, error: null, direction_correct: null, settled_at: null });
+  const sameKey = row => row.code === prediction.code && row.prediction_date === prediction.prediction_date
+    && row.model_version === prediction.model_version;
+  const matching = normalized.filter(sameKey);
+  const pending = { ...prediction, actual_change: null, error: null, direction_correct: null, settled_at: null };
+  if (!matching.length) {
+    normalized.push(pending);
+  } else if (Number.isFinite(prediction.predicted_change) && !matching.some(row => Number.isFinite(row.predicted_change))) {
+    // A legacy blank may occupy the key, but never replace a recorded observation.
+    const incomplete = matching.find(row => row.actual_change == null && row.error == null
+      && row.direction_correct == null && row.settled_at == null);
+    if (incomplete) normalized[normalized.indexOf(incomplete)] = pending;
+  }
   const grouped = new Map();
   normalized.forEach(row => { const list = grouped.get(row.code) || []; list.push(row); grouped.set(row.code, list); });
   return [...grouped.values()].flatMap(list => list.sort((a,b) => String(b.prediction_date).localeCompare(String(a.prediction_date))).slice(0, 100));
 }
 
 export function settlePredictions(rows, code, navDate, actualChange, settledAt = new Date().toISOString(), previousNavDate = '') {
-  return normalizeAccuracyRows(rows).map(row => row.code === code && row.actual_change == null &&
-    (row.target_nav_date === navDate || (row.target_nav_date === 'next'
-      && row.base_nav_date
-      && row.base_nav_date === previousNavDate)) ? {
-    ...row, actual_change: actualChange, error: row.predicted_change - actualChange,
-    direction_correct: Math.sign(row.predicted_change) === Math.sign(actualChange), settled_at: settledAt
-  } : row);
+  const normalized = normalizeAccuracyRows(rows);
+  if (typeof navDate !== 'string' || !navDate || navDate === 'next' || !Number.isFinite(actualChange)) return normalized;
+  return normalized.map(row => {
+    const matches = row.target_nav_date === navDate || (row.target_nav_date === 'next'
+      && row.base_nav_date && row.base_nav_date === previousNavDate);
+    if (row.code !== code || Number.isFinite(row.actual_change) || !matches) return row;
+    const measured = measuredAccuracy(row.predicted_change, actualChange);
+    return measured ? { ...row, actual_change: actualChange, ...measured, settled_at: settledAt } : row;
+  });
 }
 
 export function accuracyStats(rows) {
-  const settled = normalizeAccuracyRows(rows).filter(row => Number.isFinite(row.error));
+  // Old rows may contain errors computed from blank values. Keep the exported
+  // history intact and measure only observations with both recorded numbers.
+  const settled = normalizeAccuracyRows(rows)
+    .map(row => measuredAccuracy(row.predicted_change, row.actual_change)).filter(Boolean);
   const abs = settled.map(row => Math.abs(row.error)).sort((a,b) => a-b);
   const mae = abs.length ? abs.reduce((a,b) => a+b,0) / abs.length : null;
   const bias = settled.length ? settled.reduce((sum,row) => sum + row.error,0) / settled.length : null;

@@ -278,6 +278,39 @@ test('overseas accuracy automatically records enrichment, deduplicates warm refr
   }, null, 2) + '\n', { flag: 'wx' });
 });
 
+test('the live refresh repairs an incomplete same-key prediction without rewriting a historical record', async ({ context, page }) => {
+  const code = '110022';
+  const incomplete = { code, prediction_date: '2026-09-29', base_nav_date: '2026-09-25',
+    target_nav_date: '2026-09-28', model_version: 'rule-v1', predicted_change: null,
+    actual_change: null, error: null, direction_correct: null, settled_at: null };
+  const archived = { ...incomplete, prediction_date: '2026-09-24', target_nav_date: '2026-09-25',
+    actual_change: 1.25, error: -1.25, direction_correct: false, settled_at: '2026-09-26T00:00:00Z' };
+  const harness = await installHarness(context, { failEstimates: true,
+    rows: [{ ...HOLDINGS[0], code, name: '合成纳斯达克QDII基金A' }],
+    navPoints: [{ x: Date.parse('2026-09-24T00:00:00+08:00'), y: 1.19 },
+      { x: Date.parse('2026-09-25T00:00:00+08:00'), y: 1.2 }] });
+  await page.addInitScript(({ origin, rows }) => {
+    if (location.origin === origin) localStorage.setItem('fuyu_overseas_accuracy_v1', JSON.stringify(rows));
+  }, { origin: ORIGIN, rows: [incomplete, archived] });
+  const ledger = () => page.evaluate(() => JSON.parse(localStorage.getItem('fuyu_overseas_accuracy_v1')));
+  await page.goto('/');
+  await harness.settle(page);
+  await expect(navValue(page, code)).toHaveText('1.2120');
+  await expect.poll(async () => (await ledger())[0].predicted_change).toBe(1);
+  expect(await ledger()).toMatchObject([{ predicted_change: 1, actual_change: null }, archived]);
+
+  harness.state.navPoints = [{ x: Date.parse('2026-09-25T00:00:00+08:00'), y: 1.2 },
+    { x: Date.parse('2026-09-28T00:00:00+08:00'), y: 1.224 }];
+  await page.evaluate(() => { globalThis.__refreshTestClockAdvance = 24 * 60 * 60_000; });
+  await harness.refresh(page, 'legacyAccuracySettlement');
+  await expect.poll(async () => (await ledger())[0].actual_change).not.toBeNull();
+  const [settled, unchanged] = await ledger();
+  expect(settled.actual_change).toBeCloseTo(2, 10);
+  expect(settled.error).toBeCloseTo(-1, 10);
+  expect(unchanged).toEqual(archived);
+  expect(harness.state.requests.filter(row => row.category === 'gist')).toEqual([]);
+});
+
 test('independent holdings and market models survive the real refresh, renderer and cache reload', async ({ context, page, browser }, testInfo) => {
   const row = { ...HOLDINGS[0], name: '合成沪深300指数基金' };
   const harness = await installHarness(context, { rows: [row], failEstimates: true, securityChange: 2, modelChange: 3 });
