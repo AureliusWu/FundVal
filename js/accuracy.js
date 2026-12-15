@@ -42,7 +42,8 @@ export function recordPrediction(rows, prediction) {
   } else if (Number.isFinite(prediction.predicted_change) && !matching.some(row => Number.isFinite(row.predicted_change))) {
     // A legacy blank may occupy the key, but never replace a recorded observation.
     const incomplete = matching.find(row => row.actual_change == null && row.error == null
-      && row.direction_correct == null && row.settled_at == null);
+      && row.direction_correct == null && row.settled_at == null
+      && row.target_nav_date === prediction.target_nav_date && row.base_nav_date === prediction.base_nav_date);
     if (incomplete) normalized[normalized.indexOf(incomplete)] = pending;
   }
   const grouped = new Map();
