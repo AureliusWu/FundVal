@@ -123,3 +123,16 @@ test('only the correct official NAV can repair a malformed actual and existing o
   assert.equal(accuracyStats([{ ...published, error: -7, direction_correct: false }]).mae, 0);
   assert.equal(accuracyStats([{ ...published, error: -7, direction_correct: false }]).directionRate, 100);
 });
+
+test('repairing an incomplete prediction does not cross NAV periods', () => {
+  const prior = { ...observation, predicted_change: null, base_nav_date: '2026-07-09' };
+  const valid = { ...prior, predicted_change: 0 };
+  for (const otherPeriod of [
+    { ...valid, target_nav_date: 'next' },
+    { ...valid, target_nav_date: '2026-07-13' },
+    { ...valid, base_nav_date: '2026-07-08' },
+  ]) {
+    assert.deepEqual(recordPrediction([prior], otherPeriod), [prior]);
+  }
+  assert.deepEqual(recordPrediction([prior], valid), [valid]);
+});
