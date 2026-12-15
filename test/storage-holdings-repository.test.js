@@ -247,6 +247,27 @@ test('loading an old V1 array migrates it once and persists strict V3', () => {
   assert.equal(canonicalHoldingsDocument(second.document), canonicalHoldingsDocument(first.document));
 });
 
+test('startup recovery binds both V1 and V3 backups to this device without rewriting row metadata', () => {
+  const local = 'device:local';
+  const original = document([holding('001401', { costNav: null }), holding('001402', { costNav: 0 })]);
+  const legacy = [{ code: '001401', shares: 10 }, { code: '001402', shares: 10, cost: 0 }];
+  for (const bundle of [{ v1Raw: JSON.stringify(legacy) }, { v3Raw: canonicalHoldingsDocument(original) }]) {
+    const storage = memoryStorage({
+      [HOLDINGS_DEVICE_KEY]: local,
+      [HOLDINGS_V3_KEY]: '{damaged',
+      [HOLDINGS_BACKUP_LATEST_KEY]: JSON.stringify(bundle),
+    });
+    const loaded = loadHoldingsRepository(storage);
+    assert.equal(loaded.reason, 'backup_recovered');
+    assert.equal(loaded.document.deviceId, local);
+    assert.deepEqual(loaded.document.holdings.map(row => row.costNav), [null, 0]);
+    if (bundle.v3Raw) assert.deepEqual(loaded.document.holdings, original.holdings);
+    else assert.ok(loaded.document.holdings.every(row => row.deviceId === 'legacy-device'));
+    assert.equal(storage.getItem(HOLDINGS_BACKUP_LATEST_KEY), JSON.stringify(bundle));
+    assert.deepEqual(loadHoldingsRepository(storage).document, loaded.document);
+  }
+});
+
 test('re-adding a tombstoned holding clears deletion and increments revision', () => {
   const tombstone = holding('001501', {
     shares: 5,

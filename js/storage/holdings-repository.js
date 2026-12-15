@@ -391,7 +391,8 @@ export function loadHoldingsRepository(storage = defaultStorage(), options = {})
     for (const key of [HOLDINGS_BACKUP_LATEST_KEY, HOLDINGS_BACKUP_PREVIOUS_KEY]) {
       const recovered = recoverBackup(storage, get(storage, key));
       if (!recovered) continue;
-      const saved = persistHoldingsDocument(storage, recovered, { ...options, backup: false });
+      // As with legacy migration, bind only the document to this device.
+      const saved = persistHoldingsDocument(storage, { ...recovered, deviceId }, { ...options, backup: false });
       if (saved.ok) return { ...saved, reason: 'backup_recovered', migrated: false, recovered: true, deviceId };
     }
     return { ok: false, reason: 'v3_corrupt', error: current.error, document: null, legacy: [], deviceId };
