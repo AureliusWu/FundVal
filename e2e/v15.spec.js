@@ -213,6 +213,30 @@ test('holding editor supports keyboard changes, persistent validation and narrow
   await expect(page.locator('#nav-edit')).not.toHaveAttribute('aria-current');
 });
 
+test('restoring the pre-migration backup keeps the local sync identity after reload', async ({ context, page }) => {
+  const network = await installHermeticNetwork(context);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    if (window !== window.top || localStorage.getItem('fuyu_holdings_v3') !== null) return;
+    localStorage.setItem('fuyu_holdings_v1', JSON.stringify([
+      { code: '005844', name: '合成未知成本', shares: 10, cost: null },
+      { code: '005845', name: '合成零成本', shares: 20, cost: 0 },
+    ]));
+  });
+  await openApp(page);
+  const deviceId = await page.evaluate(() => localStorage.getItem('fuyu_device_id_v1'));
+  expect(deviceId).toBeTruthy();
+  await page.locator('#nav-edit').click();
+  await page.getByRole('button', { name: '恢复最近备份' }).click();
+  await expect(page.locator('#toast')).toHaveText('已恢复最近备份');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-app-ready', 'true');
+  const restored = await page.evaluate(() => JSON.parse(localStorage.getItem('fuyu_holdings_v3')));
+  expect(restored.deviceId).toBe(deviceId);
+  expect(restored.holdings.map(row => row.costNav)).toEqual([null, 0]);
+  expect(network.gistWrites).toEqual([]);
+});
+
 test('a quota failure preserves both saved holding and editable draft', async ({ context, page }) => {
   await installHermeticNetwork(context);
   await openApp(page);

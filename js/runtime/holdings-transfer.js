@@ -1,7 +1,7 @@
 import { safeGetItem } from '../storage.js';
 import { HOLDINGS_SCHEMA_VERSION, canonicalHoldingsDocument } from '../storage/holdings-schema.js';
 import { mergeParsedHoldings, parseAndMigrateHoldings } from '../storage/holdings-migration.js';
-import { HOLDINGS_BACKUP_LATEST_KEY, HOLDINGS_V3_KEY, HOLDINGS_V1_COMPAT_KEY, persistHoldingsDocument, withHoldingsLock } from '../storage/holdings-repository.js';
+import { HOLDINGS_BACKUP_LATEST_KEY, HOLDINGS_DEVICE_KEY, HOLDINGS_V3_KEY, HOLDINGS_V1_COMPAT_KEY, persistHoldingsDocument, withHoldingsLock } from '../storage/holdings-repository.js';
 
 export function createHoldingsTransfer({ getHoldingsDocument, getHoldings, installHoldingsDocument, scheduleAutoPush, renderHoldingsList, refresh, showToast, CACHE_KEY }) {
   async function exportData() {
@@ -70,10 +70,10 @@ export function createHoldingsTransfer({ getHoldingsDocument, getHoldings, insta
       // A damaged document has no canonical CAS baseline. Capture raw bytes
       // before waiting so a repair by another tab cannot be overwritten.
       const storage = globalThis.localStorage;
-      const keys = [HOLDINGS_V3_KEY, HOLDINGS_V1_COMPAT_KEY];
-      const expectedRaw = keys.map(key => storage.getItem(key));
+      const keys = [HOLDINGS_V3_KEY, HOLDINGS_V1_COMPAT_KEY, HOLDINGS_DEVICE_KEY];
+      const expectedRaw = new Map(keys.map(key => [key, storage.getItem(key)]));
       const saved = await withHoldingsLock(() => {
-        if (keys.some((key, index) => storage.getItem(key) !== expectedRaw[index])) {
+        if (keys.some(key => storage.getItem(key) !== expectedRaw.get(key))) {
           return { ok: false, reason: 'restore_conflict' };
         }
         const readBackup = key => {
@@ -94,7 +94,11 @@ export function createHoldingsTransfer({ getHoldingsDocument, getHoldings, insta
         ].map(candidate => parseAndMigrateHoldings(candidate))
           .find(result => result.ok && !result.readonly && result.document);
         if (!parsed?.ok || parsed.readonly || !parsed.document) return { ok: false, reason: 'backup_invalid' };
-        return persistHoldingsDocument(storage, parsed.document, {
+        // The document selects the local cloud shard. A backup can contain a
+        // different device or the V1 migration placeholder; keep row origins.
+        const deviceId = expectedRaw.get(HOLDINGS_DEVICE_KEY)?.trim();
+        if (!deviceId) return { ok: false, reason: 'device_id_unavailable' };
+        return persistHoldingsDocument(storage, { ...parsed.document, deviceId }, {
           cacheKey: CACHE_KEY,
           expectedDocument,
         });
