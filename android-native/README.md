@@ -14,7 +14,7 @@
 
 - “我的自选”与 R2 四只固定示例、离线合成演示分开。自选首次为空。按名称、拼音或六位基金代码添加、在详情中移除；最多 50 只，不允许重复。目录从本仓公共 `data/fund-catalog.json` 随 APK 打包，搜索词不发给服务器，目录暂不可用仍可按六位代码添加。
 - 列表在 Android 禁止备份的独立沙盒目录中使用原子写入；保存后读回验证。内容损坏会阻止写入，不会将错误转化为空文件覆盖。自选与示例缓存分开。退出、撤回自选联机或修改自选时废止旧请求结果；个人代码不自动刷新，不借用此前查四个示例的授权。
-- 此分支没有改包名、版本或签名，不是正式 APK。旧正式包为 `io.github.aureliuswu.fundval`（`versionCode=16000107`），本候选仍为此前旁路包。原版支持持仓、端内 OCR、JSON 导出／恢复和可选 Gist 同步；自选不代替持仓。维护者决定将正式原生版作为独立应用（计划 ID `io.github.aureliuswu.fundval.native`），使用专用正式签名；此草稿没有改变包名或配置签名。旧正式包和预览包均不覆盖，旧持仓只走用户主动导出的 JSON 路径。不读取、写入或推送原版数据。
+- 既有预览包名、版本和签名规则未改；新增独立正式渠道的无签名构建配置，不是一次发布。旧正式包为 `io.github.aureliuswu.fundval`（`versionCode=16000107`），本候选仍为此前旁路包。原版支持持仓、端内 OCR、JSON 导出／恢复和可选 Gist 同步；自选不代替持仓。维护者决定将正式原生版作为独立应用（计划 ID `io.github.aureliuswu.fundval.native`），使用专用正式签名；正式渠道的 application ID 已独立，草稿未配置或读取任何签名材料。旧正式包和预览包均不覆盖，旧持仓只走用户主动导出的 JSON 路径。不读取、写入或推送原版数据。
 - 外部 `fuyu-holdings.json` Schema 3 与旧 Android 私有 AtomicFile V1 封装不同。待移植流程须保留 Schema 3 的基金稳定 ID、份额、`costNav=null` 与 0 的差异、时间、修订号、删除记录、原始设备标识与可选历史；拒绝未来格式或损坏文件，不能自动覆盖，不能用导入设备身份覆盖本机云分片身份。原 APK 已有的离线人工 OCR 确认和按设备 Gist 隔离需另行验收。
 
 
@@ -50,10 +50,13 @@
 
 ```bash
 # 从当前 android-native/ 目录运行；Windows 改用 gradlew.bat
-./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
-./gradlew --no-daemon :app:assembleDebugAndroidTest
+./gradlew --no-daemon :app:assemblePreviewDebug :app:testPreviewDebugUnitTest :app:lintPreviewDebug
+./gradlew --no-daemon :app:assemblePreviewDebugAndroidTest
 ```
 
-没有原预览签名密钥时，用 `-PpreviewUnsigned=true` 编译无签名产物做验证；无签名产物不可安装。不要生成替代密钥尝试原包覆盖。调试/无签名产物位于 `app/build/outputs/apk/debug/`。不把 APK、签名文件或 SDK 写入 Git。测试安装前验证包名、最低 API 和 SHA-256；实机测试另外记录，构建通过不等于安装/界面已验收。
+没有原预览签名密钥时，用 `-PpreviewUnsigned=true` 编译无签名产物做验证；无签名产物不可安装。不要生成替代密钥尝试原包覆盖。调试/无签名产物位于 `app/build/outputs/apk/preview/debug/`。不把 APK、签名文件或 SDK 写入 Git。测试安装前验证包名、最低 API 和 SHA-256；实机测试另外记录，构建通过不等于安装/界面已验收。
 
 建议的实机检查：启动确认演示标签及 0% / 缺失 / 负数，进入详情并返回；打开公开行情并确认官方净值日期；关闭连接、刷新并确认旧缓存和日期未被重写；在 320dp/放大字体、旋转、后台返回和强停重启后重测。复测纯离线无缓存场景时不能清理原包数据，可使用仅含预览包的新环境。
+
+
+正式渠道的独立构建、签名核验和发布门禁见 [正式渠道验收说明](FORMAL_RELEASE.md)。

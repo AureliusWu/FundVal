@@ -40,17 +40,18 @@ internal class PreviewViewModel(app: Application) : AndroidViewModel(app) {
     init {
         connectivity.registerDefaultNetworkCallback(networkCallback)
         // No network activity until the explicit public-mode choice is enabled.
-        if (prefs.getBoolean("public_mode", false)) {
+        if (hasPreviewContent && prefs.getBoolean("public_mode", false)) {
             enterPublicMode()
         }
     }
 
     fun selectMode(public: Boolean) {
+        if (public && !hasPreviewContent) return
         if (mutable.value.savingWatchlist || (!mutable.value.personal && public == mutable.value.live)) return
         invalidateQuotes()
         searchJob?.cancel()
         loadingWatchlist?.cancel()
-        prefs.edit { putBoolean("public_mode", public) }
+        if (hasPreviewContent) prefs.edit { putBoolean("public_mode", public) }
         if (public) {
             enterPublicMode()
         } else {
@@ -60,6 +61,7 @@ internal class PreviewViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun enterPublicMode() {
+        if (!hasPreviewContent) return
         mutable.value = PreviewState(live = true)
         refreshJob = viewModelScope.launch {
             val cached = withContext(Dispatchers.IO) { readCache(prefs, publicFunds.map { it.code }) }
@@ -218,7 +220,8 @@ internal class PreviewViewModel(app: Application) : AndroidViewModel(app) {
         val current = mutable.value
         val queryGeneration = quoteGeneration
         val codes = if (current.personal) watchCodes else publicFunds.map { it.code }
-        if (current.personal && !canUsePersonalQuotes(true, current.personalOptIn, codes)) return
+        if ((!current.personal && !hasPreviewContent) ||
+            (current.personal && !canUsePersonalQuotes(true, current.personalOptIn, codes))) return
         val cache = if (current.personal) personalPrefs else prefs
         if (!hasNetwork()) {
             mutable.value = mutable.value.copy(refresh = RefreshState.OFFLINE, updatedCodes = emptySet(), failure = null)

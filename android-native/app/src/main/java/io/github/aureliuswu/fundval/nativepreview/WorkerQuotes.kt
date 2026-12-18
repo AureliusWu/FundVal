@@ -222,13 +222,6 @@ internal fun classifyNetworkFailure(error: IOException): QuoteFailure =
 internal fun parsePublicResponse(
     status: Int,
     contentType: String?,
-    body: () -> String,
-    received: () -> Instant,
-): Map<String, QuoteRecord> = parsePublicResponse(status, contentType, publicFunds.map { it.code }.toSet(), body, received)
-
-internal fun parsePublicResponse(
-    status: Int,
-    contentType: String?,
     expectedCodes: Set<String>,
     body: () -> String,
     received: () -> Instant,
@@ -252,7 +245,7 @@ internal object PublicEstimates {
     private const val ENDPOINT = "https://sinan-estimate-push.ligugu69.workers.dev/estimates"
     private const val MAX_BYTES = 128 * 1024
 
-    fun fetch(codes: List<String> = publicFunds.map { it.code }): Map<String, QuoteRecord> {
+    fun fetch(codes: List<String>): Map<String, QuoteRecord> {
         require(requestableCodes(codes))
         val connection = URL(ENDPOINT + "?codes=" + codes.joinToString(",")).openConnection() as HttpsURLConnection
         connection.requestMethod = "GET"

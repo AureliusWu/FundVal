@@ -6,6 +6,26 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The production artifact is opt-in and has no signing configuration here.
+val productionEnabled = providers.gradleProperty("fundvalProduction").orNull?.let {
+    require(it == "true" || it == "false") { "fundvalProduction must be true or false" }
+    it == "true"
+} ?: false
+val productionName = providers.gradleProperty("fundvalProductionVersionName").orNull
+val productionCode = providers.gradleProperty("fundvalProductionVersionCode").orNull?.toIntOrNull()
+val productionPrevious = providers.gradleProperty("fundvalProductionPreviousVersionCode").orNull?.toIntOrNull()
+
+if (productionEnabled) {
+    require(productionName?.matches(Regex("(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})")) == true &&
+        productionName != "0.0.0") { "Set -PfundvalProductionVersionName to a stable, non-placeholder X.Y.Z" }
+    require(productionCode != null && productionCode in 1..2_100_000_000) {
+        "Set -PfundvalProductionVersionCode to an Android version code in 1..2100000000"
+    }
+    require(productionPrevious != null && productionPrevious in 0 until productionCode) {
+        "Set -PfundvalProductionPreviousVersionCode to the last signed .native version code (0 only before its first release); the new code must be greater"
+    }
+}
+
 android {
     namespace = "io.github.aureliuswu.fundval.nativepreview"
     compileSdk = 35
@@ -21,10 +41,33 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    flavorDimensions += "channel"
+    productFlavors {
+        create("preview") { dimension = "channel" }
+        create("production") {
+            dimension = "channel"
+            applicationId = "io.github.aureliuswu.fundval.native"
+            if (productionEnabled) {
+                versionCode = requireNotNull(productionCode)
+                versionName = requireNotNull(productionName)
+            }
+        }
+    }
+    buildTypes.named("release") {
+        isDebuggable = false
+        signingConfig = null
+    }
     buildTypes.named("debug") {
         if (providers.gradleProperty("previewUnsigned").orNull == "true") signingConfig = null
     }
     buildFeatures { compose = true }
+}
+
+androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        val isProduction = variant.productFlavors.any { it.first == "channel" && it.second == "production" }
+        variant.enable = if (isProduction) productionEnabled && variant.buildType == "release" else variant.buildType == "debug"
+    }
 }
 
 kotlin {

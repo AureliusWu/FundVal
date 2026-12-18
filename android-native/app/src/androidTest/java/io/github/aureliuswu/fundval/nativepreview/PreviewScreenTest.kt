@@ -59,7 +59,7 @@ class PreviewScreenTest {
            {"code":"000001","kind":"official_nav","status":"stale","source":"eastmoney_official_nav",
             "value_date":"2026-09-29","value_nav":1.230,"base_nav_date":"2026-09-28","value_change":0}
         ]}"""
-        val records = parsePublicResponse(200, "application/json", { response }) {
+        val records = parsePublicResponse(200, "application/json", setOf("000001"), { response }) {
             Instant.parse("2026-09-30T06:00:00Z")
         }
         compose.setContent {

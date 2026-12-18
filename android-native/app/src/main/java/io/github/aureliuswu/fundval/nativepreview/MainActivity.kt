@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -82,10 +83,13 @@ class MainActivity : ComponentActivity() {
                     HoldingsScreen(holdingsState, HoldingsActions(
                         holdingsModel::close, holdingsModel::openEditor, holdingsModel::type, holdingsModel::cancelEditor,
                         holdingsModel::saveEditor, holdingsModel::remove, holdingsModel::refreshAfterConsent))
+                } else if (backupState == BackupPreviewState.Closed && !hasPreviewContent && !state.personal) {
+                    PortfolioHome(holdingsModel::open, model::openWatchlist, backupModel::show)
                 } else if (backupState == BackupPreviewState.Closed) {
                     PreviewScreen(state, model::selectMode, model::refresh,
                         WatchlistActions(model::openWatchlist, model::searchCatalog, model::updateWatchlist, model::setPersonalOptIn),
-                        viewBackup = backupModel::show, viewHoldings = holdingsModel::open)
+                        viewBackup = if (hasPreviewContent) backupModel::show else null,
+                        viewHoldings = if (hasPreviewContent) holdingsModel::open else null)
                 } else {
                     BackupPreviewScreen(backupState, choose = {
                         try {
@@ -97,6 +101,21 @@ class MainActivity : ComponentActivity() {
                         export = backupModel::beginExport)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PortfolioHome(openHoldings: () -> Unit, openWatchlist: () -> Unit, openBackup: () -> Unit) {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { safe ->
+        LazyColumn(Modifier.fillMaxSize().padding(safe).testTag("fundval-portfolio-home"),
+            contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
+            item { Caption("在本机管理基金持仓和自选。仅在授权后查询公开行情。") }
+            item { Button(onClick = openHoldings, modifier = Modifier.fillMaxWidth()) { Text("我的持仓") } }
+            item { OutlinedButton(onClick = openWatchlist, modifier = Modifier.fillMaxWidth()) { Text("我的自选") } }
+            item { OutlinedButton(onClick = openBackup, modifier = Modifier.fillMaxWidth()) { Text("持仓备份与迁移") } }
         }
     }
 }
@@ -167,7 +186,7 @@ internal fun PreviewScreen(
                         WatchlistHeader(state, watch, query, onQuery = { query = it; watch.search(it) },
                             leave = { query = ""; selectMode(false) }, refresh = refresh)
                     } else {
-                        WatchHeader(state, selectMode, refresh)
+                        PreviewChannelHeader(state, selectMode, refresh)
                         if (watch != null) TextButton(onClick = watch.open) { Text("我的自选") }
                     }
                 }
@@ -186,7 +205,7 @@ internal fun PreviewScreen(
                     if (state.personal && state.personalFunds.isEmpty() && state.watchlistWritable) {
                         Caption("暂无自选。可按基金名称、拼音或 6 位代码添加。")
                     }
-                    Caption("公开行情仅供参考。此候选不支持账户交易、OCR 或同步。")
+                    Caption("公开行情仅供参考；不提供账户交易。")
                 }
             }
         } else {
@@ -199,11 +218,7 @@ internal fun PreviewScreen(
                         TextButton(onClick = { selectedCode = null }) {
                             Text(if (state.personal) "返回我的自选" else "返回观察列表")
                         }
-                        Caption(when {
-                            state.personal -> "我的自选 · 公开行情"
-                            state.live -> "公开行情 · 只读预览"
-                            else -> "离线演示 · 非真实行情"
-                        })
+                        Caption(if (state.personal) "我的自选 · 公开行情" else previewModeLabel(state.live))
                         Text(selected.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Caption(selected.code)
                     }
@@ -234,7 +249,7 @@ private fun WatchlistHeader(
     leave: () -> Unit, refresh: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = leave, enabled = !state.savingWatchlist) { Text("返回离线演示") }
+        TextButton(onClick = leave, enabled = !state.savingWatchlist) { Text(watchlistReturnLabel) }
         Text("我的自选", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Caption("仅保存在此设备。自选不等于持仓；搜索词不上传。")
         if (state.catalogLoading) Caption("正在读取本地基金目录…")
@@ -281,32 +296,8 @@ private fun WatchlistHeader(
     }
 }
 
-@Composable
-private fun WatchHeader(state: PreviewState, selectMode: (Boolean) -> Unit, refresh: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text("FundVal  /  0.2.0", color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-        Text("蜉蝣基金预览", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Caption("观察列表 · 示例基金")
-        if (!state.live) {
-            InfoPanel("离线演示 · 非真实行情", "以下为固定合成样本，不会发起网络请求。")
-            OutlinedButton(onClick = { selectMode(true) }, modifier = Modifier.fillMaxWidth()) {
-                Text("启用公开行情")
-            }
-            Caption("启用后仅向司南公开接口请求 4 个固定示例基金代码。")
-        } else {
-            InfoPanel("公开行情 · 只读预览", statusText(state.refresh, state.failure))
-            if (state.refresh == RefreshState.LOADING) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            Button(onClick = refresh, enabled = state.refresh != RefreshState.LOADING,
-                modifier = Modifier.fillMaxWidth()) { Text("刷新公开行情") }
-            TextButton(onClick = { selectMode(false) }) { Text("返回离线演示") }
-        }
-    }
-}
 
-private fun statusText(refresh: RefreshState, failure: QuoteFailure?): String = when (refresh) {
+internal fun statusText(refresh: RefreshState, failure: QuoteFailure?): String = when (refresh) {
     RefreshState.IDLE -> "点刷新获取最新可用数据。"
     RefreshState.LOADING -> "正在请求司南公开接口…"
     RefreshState.READY -> "已取得公开行情；具体日期见每只基金。"
@@ -319,7 +310,7 @@ private fun statusText(refresh: RefreshState, failure: QuoteFailure?): String = 
 }
 
 @Composable
-private fun InfoPanel(title: String, content: String) {
+internal fun InfoPanel(title: String, content: String) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -382,6 +373,6 @@ private fun DetailBlock(title: String, quote: Quote?, shown: QuoteUi, live: Bool
 }
 
 @Composable
-private fun Caption(text: String) {
+internal fun Caption(text: String) {
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 }
