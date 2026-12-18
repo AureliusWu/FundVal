@@ -27,7 +27,7 @@ function harness({ previous, observer, observe = true, blocked = false, storageR
         indices: async (codes, signal) => { await network(signal); return codes.map(code => ({ code, price: 100,
           changePct: 0, observedAt: new Date(NOW - 1000).toISOString(), status: 'current' })); },
         gold: async (signal, dispatch) => dispatch(async () => { await network(signal); return {
-          price: 100, changePct: 0, observedAt: new Date(NOW - 1000).toISOString(), status: 'current', cached: false }; }),
+          market: 118, price: 100, changePct: 0, observedAt: new Date(NOW - 1000).toISOString(), status: 'current', cached: false }; }),
         models: async () => [],
       },
       ui: { market() {}, cacheData: () => [], holdingsHash: () => 'synthetic', complete() {}, primary: () => null, failure() {} },

@@ -22,7 +22,7 @@ const fixtures = {
   holdings: { code: CODE, wireVersion: 2, reportDate: '2026-06-30', status: 'ok', sourceStatus: 'ok',
     items: [{ code: '600001', name: 'Synthetic stock', market: 'sh', ratio: 20 }] },
   meta: { code: CODE, meta: {} },
-  gold: { code: 'AU9999', price: 100, changePct: 0, observedAt: '2026-09-30T05:59:00Z', status: 'current' },
+  gold: { code: 'AU9999', market: 118, price: 100, changePct: 0, observedAt: '2026-09-30T05:59:00Z', status: 'current' },
   indices: { codes: INDICES, quotes: INDICES.map(code => ({ code, price: 100, changePct: null,
     observedAt: '2026-09-30T05:59:00Z', status: 'current' })) },
   estimates: { codes: [CODE], rows: [{ code: CODE, status: 'ok', source_quote: {

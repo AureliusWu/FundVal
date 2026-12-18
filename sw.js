@@ -1,4 +1,4 @@
-const CACHE = 'fuyu-v16.0.3';
+const CACHE = 'fuyu-v16.0.5';
 const CACHE_PREFIX = 'fuyu-v';
 let updateRequester = null;
 const CORE = [

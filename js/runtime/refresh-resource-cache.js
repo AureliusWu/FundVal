@@ -3,6 +3,7 @@ import { createCacheEnvelope, readCacheEnvelope, adaptLegacyNavMoveCache } from 
 import { normalizeQuoteDate, parseQuoteTimestamp, createQuoteEnvelope, quoteIsUsable,
   QUOTE_STATUSES, QUOTE_VALUE_KINDS, QUOTE_SOURCE_TIERS, MARKET_KINDS, ASSET_KINDS } from './quote-contract.js';
 import { normalizeExistingQuoteFreshness } from './quote-normalizer.js';
+import { recentGoldDate } from './index-quote.js';
 import { chinaDateKey } from './market-clock.js';
 import { validateHoldingSet, contractText } from './holding-set-contract.js';
 import { canonicalSourceId, getDataSourceDescriptor } from './source-registry.js';
@@ -99,7 +100,7 @@ function payloadFor(spec, payload, now, strict = false) {
   const common = ['code', 'source', 'sourceTier', 'cached', 'status', 'fetchedAt', 'cachedAt'];
   const fields = { nav: ['nav', 'prevNav', 'date', 'prevDate', 'change', 'changeAmt', 'fundName', 'meta'],
     holdings: ['sourceStatus', 'wireVersion', 'reportDate', 'items'], meta: ['meta'],
-    gold: ['name', 'price', 'changePct', 'observedAt'], indices: ['codes', 'quotes'], estimates: ['codes', 'rows'] }[spec.kind];
+    gold: ['name', 'price', 'changePct', 'observedAt', 'dailyDate', 'market'], indices: ['codes', 'quotes'], estimates: ['codes', 'rows'] }[spec.kind];
   const allowed = [...common, ...fields];
   if (strict && Object.keys(payload).some(key => !allowed.includes(key))) return null;
   if (own(payload, 'fetchedAt')) {
@@ -129,9 +130,16 @@ function payloadFor(spec, payload, now, strict = false) {
   } else if (spec.kind === 'meta') {
     if (!metadata(payload.meta)) return null;
   } else if (spec.kind === 'gold') {
-    const observed = priceQuote(payload, spec.code, now);
-    if (observed == null || own(payload, 'name') && !safeString(payload.name)) return null;
-    sourceDate = chinaDateKey(observed);
+    if (payload.market !== 118 || own(payload, 'name') && !safeString(payload.name)) return null;
+    if (own(payload, 'dailyDate')) {
+      if (payload.status !== 'stale' || payload.observedAt !== null || !positive(payload.price)
+        || !optionalNumber(payload.changePct) || !recentGoldDate(payload.dailyDate, now)) return null;
+      sourceDate = payload.dailyDate;
+    } else {
+      const observed = priceQuote(payload, spec.code, now);
+      if (observed == null || now - observed > 7 * 86400000) return null;
+      sourceDate = chinaDateKey(observed);
+    }
   } else {
     if (!Array.isArray(payload.codes) || payload.codes.join(',') !== spec.codes.join(',')) return null;
     const rows = spec.kind === 'indices' ? payload.quotes : payload.rows;
