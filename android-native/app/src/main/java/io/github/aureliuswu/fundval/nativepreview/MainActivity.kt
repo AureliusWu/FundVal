@@ -23,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,7 +55,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             FundValTheme {
-                PreviewScreen(state, model::selectMode, model::refresh)
+                PreviewScreen(state, model::selectMode, model::refresh,
+                    WatchlistActions(model::openWatchlist, model::searchCatalog, model::updateWatchlist, model::setPersonalOptIn))
             }
         }
     }
@@ -90,12 +92,27 @@ internal fun FundValTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Night else Day, content = content)
 }
 
+internal data class WatchlistActions(
+    val open: () -> Unit,
+    val search: (String) -> Unit,
+    val edit: (String, Boolean) -> Unit,
+    val optIn: (Boolean) -> Unit,
+)
+
 @Composable
-internal fun PreviewScreen(state: PreviewState, selectMode: (Boolean) -> Unit, refresh: () -> Unit) {
+internal fun PreviewScreen(
+    state: PreviewState, selectMode: (Boolean) -> Unit, refresh: () -> Unit, watch: WatchlistActions? = null,
+) {
     var selectedCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
     val selected = state.funds.firstOrNull { it.code == selectedCode }
     val listState = rememberLazyListState()
-    BackHandler(enabled = selected != null) { selectedCode = null }
+    BackHandler(enabled = selected != null || (state.personal && !state.savingWatchlist)) {
+        if (selected != null) selectedCode = null else {
+            query = ""
+            selectMode(false)
+        }
+    }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { safePadding ->
         val page = Modifier.fillMaxSize().padding(safePadding)
@@ -104,11 +121,24 @@ internal fun PreviewScreen(state: PreviewState, selectMode: (Boolean) -> Unit, r
             LazyColumn(page.testTag("preview-watchlist"), state = listState, contentPadding = inset,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item { WatchHeader(state, selectMode, refresh) }
+                item {
+                    if (state.personal && watch != null) {
+                        WatchlistHeader(state, watch, query, onQuery = { query = it; watch.search(it) },
+                            leave = { query = ""; selectMode(false) }, refresh = refresh)
+                    } else {
+                        WatchHeader(state, selectMode, refresh)
+                        if (watch != null) TextButton(onClick = watch.open) { Text("我的自选") }
+                    }
+                }
                 items(state.funds, key = { it.code }) { fund ->
                     FundCard(fund, state.quoteFor(fund), state.live) { selectedCode = fund.code }
                 }
-                item { Caption("公开行情仅供参考。此版本无持仓、交易、登录、OCR 或同步。") }
+                item {
+                    if (state.personal && state.personalFunds.isEmpty() && state.watchlistWritable) {
+                        Caption("暂无自选。可按基金名称、拼音或 6 位代码添加。")
+                    }
+                    Caption("公开行情仅供参考。此候选无真实持仓、交易、登录、OCR 或同步。")
+                }
             }
         } else {
             val shown = state.quoteFor(selected)
@@ -117,8 +147,14 @@ internal fun PreviewScreen(state: PreviewState, selectMode: (Boolean) -> Unit, r
             ) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { selectedCode = null }) { Text("返回观察列表") }
-                        Caption(if (state.live) "公开行情 · 只读预览" else "离线演示 · 非真实行情")
+                        TextButton(onClick = { selectedCode = null }) {
+                            Text(if (state.personal) "返回我的自选" else "返回观察列表")
+                        }
+                        Caption(when {
+                            state.personal -> "我的自选 · 公开行情"
+                            state.live -> "公开行情 · 只读预览"
+                            else -> "离线演示 · 非真实行情"
+                        })
                         Text(selected.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Caption(selected.code)
                     }
@@ -133,8 +169,65 @@ internal fun PreviewScreen(state: PreviewState, selectMode: (Boolean) -> Unit, r
                 }
                 item {
                     Caption("净值基期、数据日期与获取时刻分别显示。估算不等同于正式净值。")
+                    if (state.personal && watch != null) {
+                        TextButton(onClick = { watch.edit(selected.code, false); selectedCode = null },
+                            enabled = state.watchlistWritable && !state.savingWatchlist) { Text("移除自选") }
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WatchlistHeader(
+    state: PreviewState, watch: WatchlistActions, query: String, onQuery: (String) -> Unit,
+    leave: () -> Unit, refresh: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = leave, enabled = !state.savingWatchlist) { Text("返回离线演示") }
+        Text("我的自选", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Caption("仅保存在此设备。自选不等于持仓；搜索词不上传。")
+        if (state.catalogLoading) Caption("正在读取本地基金目录…")
+        if (state.catalogFailed) Caption("本地目录不可用，仍可用 6 位代码添加。")
+        val canEdit = state.watchlistWritable && !state.savingWatchlist
+        OutlinedTextField(
+            value = query,
+            onValueChange = { onQuery(it.take(48)) },
+            enabled = canEdit, singleLine = true,
+            label = { Text("名称、拼音或基金代码") },
+            modifier = Modifier.fillMaxWidth().testTag("watchlist-search"),
+        )
+        val code = query.trim()
+        val matches = state.catalogMatches
+        if (isPublicFundCode(code) && matches.none { it.code == code } && code !in state.personalFunds.map { it.code }) {
+            OutlinedButton(onClick = { watch.edit(code, true); onQuery("") }, enabled = canEdit) {
+                Text("添加代码 $code")
+            }
+        }
+        for (match in matches) {
+            val added = state.personalFunds.any { it.code == match.code }
+            TextButton(
+                onClick = { watch.edit(match.code, true); onQuery("") }, enabled = canEdit && !added,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (added) match.name + " · " + match.code + " · 已添加"
+                else "添加 " + match.name + " · " + match.code) }
+        }
+        state.watchlistMessage?.let {
+            Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        if (!state.personalOptIn) {
+            Caption("允许后，仅在手动刷新时向司南公开接口发送自选基金代码。不发送金额、持仓或账户；可随时关闭。")
+            OutlinedButton(onClick = { watch.optIn(true) }, enabled = canEdit && !state.catalogLoading) {
+                Text("允许发送自选代码")
+            }
+        } else {
+            InfoPanel("自选公开行情", statusText(state.refresh, state.failure))
+            if (state.refresh == RefreshState.LOADING) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Button(onClick = refresh, enabled = canEdit && state.personalFunds.isNotEmpty() &&
+                state.refresh != RefreshState.LOADING, modifier = Modifier.fillMaxWidth()) { Text("刷新我的自选") }
+            TextButton(onClick = { watch.optIn(false) }, enabled = !state.savingWatchlist) { Text("关闭自选联机") }
         }
     }
 }

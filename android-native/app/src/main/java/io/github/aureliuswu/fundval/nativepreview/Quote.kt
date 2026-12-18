@@ -46,8 +46,17 @@ internal data class PreviewState(
     val updatedCodes: Set<String> = emptySet(),
     val refresh: RefreshState = RefreshState.IDLE,
     val failure: QuoteFailure? = null,
+    val personal: Boolean = false,
+    val personalOptIn: Boolean = false,
+    val personalFunds: List<Fund> = emptyList(),
+    val watchlistWritable: Boolean = true,
+    val savingWatchlist: Boolean = false,
+    val watchlistMessage: String? = null,
+    val catalogFailed: Boolean = false,
+    val catalogLoading: Boolean = false,
+    val catalogMatches: List<Fund> = emptyList(),
 ) {
-    val funds get() = if (live) publicFunds else demoFunds
+    val funds get() = if (personal) personalFunds else if (live) publicFunds else demoFunds
     fun quoteFor(fund: Fund): QuoteUi {
         if (!live) return QuoteUi(demoQuotes[fund.code], false, null)
         val record = records[fund.code] ?: return QuoteUi(null, false, null)

@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.Sync
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -47,3 +49,13 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+
+// Package only the existing public, source-controlled names/codes/pinyin catalog.
+val generatedWatchlistAssets = layout.buildDirectory.dir("generated/watchlistAssets")
+val bundleFundCatalog by tasks.registering(Sync::class) {
+    from(rootProject.layout.projectDirectory.file("../data/fund-catalog.json"))
+    into(generatedWatchlistAssets)
+}
+android.sourceSets.getByName("main").assets.srcDir(generatedWatchlistAssets)
+tasks.named("preBuild").configure { dependsOn(bundleFundCatalog) }
