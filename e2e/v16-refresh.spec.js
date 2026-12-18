@@ -840,8 +840,16 @@ test('gold ticker falls back to the same dated bar on a cold page without labeli
   const cached = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).refreshResources['gold:AU9999'], FUND_CACHE);
   expect(cached.payload).toMatchObject({ market: 118, dailyDate: '2026-09-29', status: 'stale', observedAt: null });
   h.state.failAll = true;
+  // This harness's synthetic clock is epoch + document performance.now().
+  // A new document resets that timer; model a *later* offline visit so the
+  // production future-cache guard stays active and the cached TTL has expired.
+  await page.addInitScript(offset => { globalThis.__refreshTestClockAdvance = offset; },
+    cached.expiresAt - Date.parse(FIXED_TIME) + 1000);
   await page.reload(); await h.settle(page);
   await expect(item).toContainText('09-29 日线参考');
+  const retained = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).refreshResources['gold:AU9999'], FUND_CACHE);
+  expect([retained.fetchedAt, retained.cachedAt, retained.expiresAt])
+    .toEqual([cached.fetchedAt, cached.cachedAt, cached.expiresAt]);
 });
 
 test('gold ticker refuses a different contract and offers the original quote page when no cache exists', async ({ context, page }) => {
