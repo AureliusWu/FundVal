@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHoldingsTransfer } from '../js/runtime/holdings-transfer.js';
 import { canonicalHoldingsDocument, normalizeHoldingsDocumentV3, toLegacyHoldings } from '../js/storage/holdings-schema.js';
-import { HOLDINGS_BACKUP_LATEST_KEY, HOLDINGS_V3_KEY, persistHoldingsDocument } from '../js/storage/holdings-repository.js';
+import { v3GistFilename } from '../js/storage/gist-remote.js';
+import { HOLDINGS_BACKUP_LATEST_KEY, HOLDINGS_DEVICE_KEY, HOLDINGS_V3_KEY, persistHoldingsDocument } from '../js/storage/holdings-repository.js';
 
 const T0 = '2026-09-21T00:00:00.000Z';
 const T1 = '2026-09-22T00:00:00.000Z';
@@ -15,7 +16,7 @@ function doc(shares = 10, revision = 1) {
 }
 
 function fixture(t, options = {}) {
-  const data = new Map();
+  const data = new Map([[HOLDINGS_DEVICE_KEY, 'device:synthetic']]);
   const storage = {
     getItem: key => data.get(key) ?? null,
     setItem(key, value) { options.beforeSet?.(key); data.set(key, String(value)); },
@@ -134,6 +135,50 @@ test('manual restore installs a verified backup and schedules a sync', async t =
   assert.equal(f.installed.holdings[0].shares, 4);
   assert.equal(f.storage.getItem(HOLDINGS_V3_KEY), canonicalHoldingsDocument(f.installed));
   assert.equal(f.pushes, 1);
+});
+
+test('manual restore keeps each local sync shard distinct for the same legacy backup', async t => {
+  const f = fixture(t);
+  const devices = ['device:first', 'device:second'];
+  const filenames = [];
+  for (const deviceId of devices) {
+    f.storage.setItem(HOLDINGS_DEVICE_KEY, deviceId);
+    f.storage.setItem(HOLDINGS_BACKUP_LATEST_KEY, JSON.stringify({ v1Raw: JSON.stringify(toLegacyHoldings(doc(4))) }));
+    await f.transfer.restoreLatestBackup();
+    assert.equal(f.installed.holdings[0].shares, 4);
+    assert.equal(f.installed.holdings[0].deviceId, 'legacy-device');
+    assert.equal(f.storage.getItem(HOLDINGS_V3_KEY), canonicalHoldingsDocument(f.installed));
+    filenames.push(v3GistFilename(f.installed.deviceId));
+  }
+  assert.equal(f.pushes, 2);
+  assert.deepEqual(filenames, devices.map(v3GistFilename));
+});
+
+test('manual restore preserves V3 row provenance without adopting the backup device', async t => {
+  const f = fixture(t, { unreadable: true });
+  f.storage.setItem(HOLDINGS_V3_KEY, '{broken');
+  const other = { ...doc(4), deviceId: 'device:other', holdings: [{ ...doc(4).holdings[0], deviceId: 'device:author' }] };
+  f.storage.setItem(HOLDINGS_BACKUP_LATEST_KEY, JSON.stringify({ v3Raw: canonicalHoldingsDocument(other) }));
+  await f.transfer.restoreLatestBackup();
+  assert.deepEqual(f.installed, { ...other, deviceId: 'device:synthetic' });
+  assert.equal(f.pushes, 1);
+});
+
+test('manual restore never guesses the device when its identity is missing or changes while waiting', async t => {
+  let beforeLock;
+  const f = fixture(t, { locks: { request: async (_, __, fn) => { beforeLock?.(); return fn({ name: 'synthetic' }); } } });
+  f.storage.setItem(HOLDINGS_BACKUP_LATEST_KEY, JSON.stringify({ v3Raw: canonicalHoldingsDocument(doc(4)) }));
+  f.storage.removeItem(HOLDINGS_DEVICE_KEY);
+  const before = [...f.data];
+  await f.transfer.restoreLatestBackup();
+  assert.deepEqual([...f.data], before);
+  f.storage.setItem(HOLDINGS_DEVICE_KEY, 'device:synthetic');
+  beforeLock = () => f.storage.setItem(HOLDINGS_DEVICE_KEY, 'device:changed');
+  await f.transfer.restoreLatestBackup();
+  assert.deepEqual([...f.data], [...before, [HOLDINGS_DEVICE_KEY, 'device:changed']]);
+  assert.equal(f.installs, 0);
+  assert.equal(f.pushes, 0);
+  assert.match(f.toasts.at(-1), /其他页面已更新持仓/);
 });
 
 test('manual restore cannot overwrite a future-schema primary with an old backup', async t => {

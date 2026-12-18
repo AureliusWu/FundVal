@@ -1,6 +1,20 @@
 export const HOLDINGS_SCHEMA_VERSION = 3;
 export const LEGACY_HOLDING_EPOCH = '1970-01-01T00:00:00.000Z';
 
+/** A newer format must remain untouched even if it includes an old projection. */
+export function futureHoldingsSchema(raw) {
+  try {
+    const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    const schema = Number(value?.schema);
+    return Number.isSafeInteger(schema) && schema > HOLDINGS_SCHEMA_VERSION ? schema : null;
+  } catch (_) { return null; }
+}
+
+export function futureHoldingsBackupSchema(bundle) {
+  return futureHoldingsSchema(bundle) || futureHoldingsSchema(bundle?.v3Raw)
+    || futureHoldingsSchema(bundle?.v1Raw) || futureHoldingsSchema(bundle?.holdings);
+}
+
 const FUND_CODE_RE = /^\d{6}$/;
 const MAX_TEXT = 160;
 

@@ -3,6 +3,8 @@ import {
   HoldingSchemaError,
   canonicalHoldingsDocument,
   createEmptyHoldingsDocument,
+  futureHoldingsSchema,
+  futureHoldingsBackupSchema,
   normalizeHoldingRecordV3,
   normalizeHoldingTimestamp,
   normalizeHoldingsDocumentV3,
@@ -76,18 +78,9 @@ function restoreRaw(storage, key, value) {
   return value == null ? remove(storage, key) : set(storage, key, value);
 }
 
-function futureSchema(raw) {
-  if (!raw) return null;
-  try {
-    const value = JSON.parse(raw);
-    const schema = Array.isArray(value) ? 1 : Number(value?.schema);
-    return Number.isSafeInteger(schema) && schema > HOLDINGS_SCHEMA_VERSION ? schema : null;
-  } catch (_) { return null; }
-}
-
 function futureRepositorySchema(storage) {
-  return futureSchema(get(storage, HOLDINGS_V3_KEY))
-    || futureSchema(get(storage, HOLDINGS_V1_COMPAT_KEY));
+  return futureHoldingsSchema(get(storage, HOLDINGS_V3_KEY))
+    || futureHoldingsSchema(get(storage, HOLDINGS_V1_COMPAT_KEY));
 }
 
 function readonlyFailure(schema) {
@@ -218,7 +211,7 @@ export function recoverPendingRepositoryTransaction(storage = defaultStorage()) 
   if (!parsed.ok) return { ok: false, state: 'blocked', reason: parsed.reason };
   if (!parsed.exists) return { ok: true, state: 'none' };
   const journalSchema = [parsed.journal.previous, parsed.journal.next]
-    .flatMap(snapshot => [snapshot.v3Raw, snapshot.v1Raw]).map(futureSchema).find(Boolean);
+    .flatMap(snapshot => [snapshot.v3Raw, snapshot.v1Raw]).map(futureHoldingsSchema).find(Boolean);
   if (journalSchema) return readonlyFailure(journalSchema);
   const current = transactionSnapshot(storage);
   if (sameSnapshot(current, parsed.journal.next)) {
@@ -254,7 +247,8 @@ export function persistHoldingsDocument(storage = defaultStorage(), value, optio
   const recovery = recoverPendingRepositoryTransaction(storage);
   if (!recovery.ok) return { ok: false, reason: recovery.reason, document: null };
   const previous = transactionSnapshot(storage);
-  if (options.expectedDocument && previous.v3Raw !== canonicalHoldingsDocument(options.expectedDocument)) {
+  const expectedRaw = options.expectedV3Raw ?? (options.expectedDocument && canonicalHoldingsDocument(options.expectedDocument));
+  if (expectedRaw != null && previous.v3Raw !== expectedRaw) {
     return { ok: false, reason: 'stale_local_document', document: null };
   }
   if (options.backup !== false && !backupRepositoryState(storage, options)) {
@@ -311,32 +305,22 @@ export function persistHoldingsDocument(storage = defaultStorage(), value, optio
   return { ok: true, reason: 'saved', document: verifiedV3.document, legacy: toLegacyHoldings(verifiedV3.document) };
 }
 
-function recoverBackup(storage, raw) {
-  if (!raw) return null;
-  try {
-    const bundle = JSON.parse(raw);
-    if (futureSchema(bundle.v3Raw) || futureSchema(bundle.v1Raw)) return null;
-    for (const candidate of [bundle.v3Raw, bundle.v1Raw]) {
-      if (candidate == null || candidate === '') continue;
-      const parsed = parseAndMigrateHoldings(candidate);
-      if (parsed.ok && !parsed.readonly) return parsed.document;
-    }
-  } catch (_) {}
-  return null;
-}
-
-function recoverLegacyBackup(storage) {
-  for (const key of LEGACY_BACKUP_KEYS) {
+function findRecoveryBackup(storage, keys, legacy = false) {
+  for (const key of keys) {
     const raw = get(storage, key);
     if (!raw) continue;
     try {
       const bundle = JSON.parse(raw);
-      if (!Array.isArray(bundle?.holdings)) continue;
-      const parsed = parseAndMigrateHoldings(bundle.holdings);
-      if (parsed.ok && !parsed.readonly) return parsed.document;
+      const schema = futureHoldingsBackupSchema(bundle);
+      if (schema) return { schema };
+      for (const candidate of legacy ? [bundle?.holdings] : [bundle?.v3Raw, bundle?.v1Raw]) {
+        if (candidate == null || candidate === '' || (legacy && !Array.isArray(candidate))) continue;
+        const parsed = parseAndMigrateHoldings(candidate);
+        if (parsed.ok && !parsed.readonly && parsed.document) return { document: parsed.document };
+      }
     } catch (_) {}
   }
-  return null;
+  return {};
 }
 
 function projectionBaseline(storage) {
@@ -353,14 +337,23 @@ function projectionBaseline(storage) {
 export function loadHoldingsRepository(storage = defaultStorage(), options = {}) {
   const recovery = recoverPendingRepositoryTransaction(storage);
   if (!recovery.ok) return { ...recovery, error: null, document: null, legacy: [] };
+  const currentRaw = get(storage, HOLDINGS_V3_KEY);
+  const current = currentRaw ? parseAndMigrateHoldings(currentRaw) : null;
+  const hasV3 = current?.ok && current.sourceSchema === HOLDINGS_SCHEMA_VERSION && !current.readonly;
+  const legacyRaw = currentRaw ? null : get(storage, HOLDINGS_V1_COMPAT_KEY);
+  const parsedLegacy = legacyRaw ? parseAndMigrateHoldings(legacyRaw) : null;
+  const backup = currentRaw && !hasV3
+    ? findRecoveryBackup(storage, [HOLDINGS_BACKUP_LATEST_KEY, HOLDINGS_BACKUP_PREVIOUS_KEY])
+    : parsedLegacy && (!parsedLegacy.ok || parsedLegacy.readonly)
+      ? findRecoveryBackup(storage, LEGACY_BACKUP_KEYS, true)
+      : {};
+  if (backup.schema) return readonlyFailure(backup.schema);
   let deviceId;
   try { deviceId = getOrCreateDeviceId(storage, options.generateDeviceId); }
   catch (error) { return { ok: false, reason: error.code || 'device_id_failed', error, document: null, legacy: [] }; }
 
-  const currentRaw = get(storage, HOLDINGS_V3_KEY);
   if (currentRaw) {
-    const current = parseAndMigrateHoldings(currentRaw);
-    if (current.ok && current.sourceSchema === HOLDINGS_SCHEMA_VERSION && !current.readonly) {
+    if (hasV3) {
       const baseline = projectionBaseline(storage);
       const currentProjection = get(storage, HOLDINGS_V1_COMPAT_KEY);
       if (baseline && currentProjection !== baseline.v1Raw) {
@@ -386,25 +379,31 @@ export function loadHoldingsRepository(storage = defaultStorage(), options = {})
           return { ok: false, reason: error.code || 'compat_projection_reconcile_failed', error, document: null, legacy: [], deviceId };
         }
       }
+      if (current.document.deviceId !== deviceId) {
+        // Repair envelopes written by old restore paths; preserve row authors and backups.
+        const saved = persistHoldingsDocument(storage, { ...current.document, deviceId }, {
+          ...options, backup: false, expectedV3Raw: currentRaw,
+        });
+        if (!saved.ok) return { ...saved, document: null, legacy: [], deviceId };
+        return { ...saved, reason: 'device_identity_rebound', migrated: false, recovered: false, deviceId };
+      }
       return { ok: true, reason: 'v3', migrated: false, recovered: false, deviceId, document: current.document, legacy: toLegacyHoldings(current.document) };
     }
-    for (const key of [HOLDINGS_BACKUP_LATEST_KEY, HOLDINGS_BACKUP_PREVIOUS_KEY]) {
-      const recovered = recoverBackup(storage, get(storage, key));
-      if (!recovered) continue;
-      const saved = persistHoldingsDocument(storage, recovered, { ...options, backup: false });
-      if (saved.ok) return { ...saved, reason: 'backup_recovered', migrated: false, recovered: true, deviceId };
+    if (backup.document) {
+      const saved = persistHoldingsDocument(storage, { ...backup.document, deviceId }, { ...options, backup: false });
+      if (!saved.ok) return { ...saved, document: null, legacy: [], deviceId };
+      return { ...saved, reason: 'backup_recovered', migrated: false, recovered: true, deviceId };
     }
     return { ok: false, reason: 'v3_corrupt', error: current.error, document: null, legacy: [], deviceId };
   }
 
-  const legacyRaw = get(storage, HOLDINGS_V1_COMPAT_KEY);
-  const parsed = legacyRaw == null || legacyRaw === ''
-    ? { ok: true, sourceSchema: 1, readonly: false, migrated: true, document: createEmptyHoldingsDocument(deviceId, nowISO(options.now)) }
-    : parseAndMigrateHoldings(legacyRaw);
+  const parsed = parsedLegacy ?? {
+    ok: true, sourceSchema: 1, readonly: false, migrated: true,
+    document: createEmptyHoldingsDocument(deviceId, nowISO(options.now)),
+  };
   if (!parsed.ok || parsed.readonly) {
-    const recovered = recoverLegacyBackup(storage);
-    if (!recovered) return { ok: false, reason: 'legacy_corrupt', error: parsed.error, document: null, legacy: [], deviceId };
-    const identifiedBackup = normalizeHoldingsDocumentV3({ ...recovered, deviceId });
+    if (!backup.document) return { ok: false, reason: 'legacy_corrupt', error: parsed.error, document: null, legacy: [], deviceId };
+    const identifiedBackup = normalizeHoldingsDocumentV3({ ...backup.document, deviceId });
     const savedBackup = persistHoldingsDocument(storage, identifiedBackup, options);
     if (!savedBackup.ok) return { ...savedBackup, reason: savedBackup.reason || 'legacy_backup_recovery_failed', deviceId };
     return {
