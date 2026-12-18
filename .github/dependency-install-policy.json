@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "reviewed_at": "2026-10-31",
+  "reviewed_at": "2026-12-18",
   "npm_default": "ignore-scripts=true",
   "packages": [
     {
@@ -19,10 +19,10 @@
     },
     {
       "path": "node_modules/protobufjs",
-      "version": "7.6.5",
-      "integrity": "sha512-/FPD0nUc9jH6rfFjji9IBqOz4pcSE3CsT1m7Ep6Mdb0LxSUMj8hgl6GomOvZzpNpAqqGaXA0P3VSrZLFzIhQrw==",
+      "version": "7.6.6",
+      "integrity": "sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==",
       "execution": "disabled",
-      "reason": "postinstall modifies package artifacts; shipped distribution is sufficient for the OCR bundle, which must pass build/E2E."
+      "reason": "Reviewed the 7.6.6 tarball hash and postinstall; it only reads local package metadata and can emit a version warning. The script remains disabled and shipped OCR assets must pass build/E2E."
     },
     {
       "path": "node_modules/tesseract.js",

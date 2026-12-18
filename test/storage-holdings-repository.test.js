@@ -8,6 +8,7 @@ import {
 } from '../js/storage/holdings-schema.js';
 import {
   HOLDINGS_BACKUP_LATEST_KEY,
+  HOLDINGS_BACKUP_PREVIOUS_KEY,
   HOLDINGS_DEVICE_KEY,
   HOLDINGS_JOURNAL_KEY,
   HOLDINGS_PROJECTION_META_KEY,
@@ -20,6 +21,8 @@ import {
   recoverPendingRepositoryTransaction,
   saveLegacyHoldingsTransaction,
 } from '../js/storage/holdings-repository.js';
+
+import { createGistRemoteAdapter, LEGACY_GIST_FILENAME, v3GistFilename } from '../js/storage/gist-remote.js';
 
 const T0 = '2026-08-20T00:00:00.000Z';
 const T1 = '2026-08-21T00:00:00.000Z';
@@ -245,6 +248,140 @@ test('loading an old V1 array migrates it once and persists strict V3', () => {
   assert.equal(second.reason, 'v3');
   assert.equal(second.migrated, false);
   assert.equal(canonicalHoldingsDocument(second.document), canonicalHoldingsDocument(first.document));
+});
+
+test('startup recovery binds both V1 and V3 backups to this device without rewriting row metadata', () => {
+  const local = 'device:local';
+  const original = document([holding('001401', { costNav: null }), holding('001402', { costNav: 0 })]);
+  const legacy = [{ code: '001401', shares: 10 }, { code: '001402', shares: 10, cost: 0 }];
+  for (const bundle of [{ v1Raw: JSON.stringify(legacy) }, { v3Raw: canonicalHoldingsDocument(original) }]) {
+    const storage = memoryStorage({
+      [HOLDINGS_DEVICE_KEY]: local,
+      [HOLDINGS_V3_KEY]: '{damaged',
+      [HOLDINGS_BACKUP_LATEST_KEY]: JSON.stringify(bundle),
+    });
+    const loaded = loadHoldingsRepository(storage);
+    assert.equal(loaded.reason, 'backup_recovered');
+    assert.equal(loaded.document.deviceId, local);
+    assert.deepEqual(loaded.document.holdings.map(row => row.costNav), [null, 0]);
+    if (bundle.v3Raw) assert.deepEqual(loaded.document.holdings, original.holdings);
+    else assert.ok(loaded.document.holdings.every(row => row.deviceId === 'legacy-device'));
+    assert.equal(storage.getItem(HOLDINGS_BACKUP_LATEST_KEY), JSON.stringify(bundle));
+    assert.deepEqual(loadHoldingsRepository(storage).document, loaded.document);
+  }
+});
+
+test('two previously restored profiles rebind only their envelopes and retain independent cloud shards', async () => {
+  const baseRows = [
+    holding('001401', { costNav: null }),
+    holding('001402', { costNav: 0, deletedAt: T1 }),
+  ];
+  const wrongId = 'legacy-device';
+  const oldRemote = canonicalHoldingsDocument(document(baseRows, { deviceId: wrongId }));
+  const legacyContent = JSON.stringify([{ code: '001401', shares: 10 }]);
+  const remote = {
+    [LEGACY_GIST_FILENAME]: { content: legacyContent },
+    [v3GistFilename(wrongId)]: { content: oldRemote },
+  };
+  const writes = [];
+  const request = async (url, init) => {
+    assert.equal(url, 'https://api.github.com/gists/f00');
+    if (init.method === 'PATCH') {
+      const parsed = JSON.parse(init.body);
+      const files = Object.keys(parsed.files);
+      assert.equal(files.length, 1);
+      writes.push(files[0]);
+      Object.assign(remote, parsed.files);
+      return new Response('{}', { status: 200 });
+    }
+    return new Response(JSON.stringify({ files: remote }), { status: 200 });
+  };
+
+  const profiles = ['001403', '001404'].map((code, i) => {
+    const deviceId = 'device:profile-' + i;
+    const prior = document([...baseRows, holding(code, { deviceId, updatedAt: T2 })], { deviceId: wrongId });
+    const raw = canonicalHoldingsDocument(prior);
+    const backup = JSON.stringify({ v3Raw: raw });
+    const storage = memoryStorage({
+      [HOLDINGS_DEVICE_KEY]: deviceId,
+      [HOLDINGS_V3_KEY]: raw,
+      [HOLDINGS_BACKUP_LATEST_KEY]: backup,
+    });
+    const loaded = loadHoldingsRepository(storage, { now: T2 });
+    assert.equal(loaded.reason, 'device_identity_rebound');
+    assert.equal(loaded.document.deviceId, deviceId);
+    assert.deepEqual(loaded.document.holdings, prior.holdings);
+    assert.equal(storage.getItem(HOLDINGS_BACKUP_LATEST_KEY), backup);
+    assert.equal(loadHoldingsRepository(storage).reason, 'v3');
+    return {
+      loaded,
+      adapter: createGistRemoteAdapter({ token: 'synthetic-not-a-credential', gistId: 'f00', deviceId: loaded.document.deviceId, request, now: () => T2 }),
+    };
+  });
+
+  await Promise.all(profiles.map(async ({ adapter, loaded }) => {
+    const saved = await adapter.patch({ schema: 3, content: canonicalHoldingsDocument(loaded.document) });
+    assert.equal(saved.ok, true);
+  }));
+  assert.deepEqual(writes.sort(), profiles.map(x => v3GistFilename(x.loaded.document.deviceId)).sort());
+  assert.equal(remote[v3GistFilename(wrongId)].content, oldRemote);
+  assert.equal(remote[LEGACY_GIST_FILENAME].content, legacyContent);
+  for (const { adapter } of profiles) {
+    const readback = await adapter.get();
+    assert.equal(readback.ok, true);
+    const rows = JSON.parse(readback.raw).holdings;
+    assert.deepEqual(rows.map(row => row.fundCode), ['001401', '001402', '001403', '001404']);
+    assert.equal(rows[0].costNav, null);
+    assert.equal(rows[1].costNav, 0);
+    assert.equal(rows[1].deletedAt, T1);
+  }
+});
+
+test('a failed startup identity rebind returns no document and keeps original bytes', () => {
+  const prior = document([holding('001401')], { deviceId: 'legacy-device' });
+  const initial = {
+    [HOLDINGS_DEVICE_KEY]: 'device:local',
+    [HOLDINGS_V3_KEY]: canonicalHoldingsDocument(prior),
+    [HOLDINGS_BACKUP_LATEST_KEY]: JSON.stringify({ v3Raw: canonicalHoldingsDocument(prior) }),
+  };
+  const storage = memoryStorage(initial, {
+    setItem({ key, value, values }) {
+      if (key === HOLDINGS_V3_KEY && JSON.parse(value).deviceId === 'device:local') throw new Error('quota');
+      values.set(key, value);
+    },
+  });
+  const loaded = loadHoldingsRepository(storage);
+  assert.equal(loaded.ok, false);
+  assert.equal(loaded.reason, 'v3_write_failed');
+  assert.equal(loaded.document, null);
+  assert.deepEqual(Object.fromEntries(storage.values), initial);
+});
+
+test('automatic recovery stops at future backup envelopes and nested V3, without writes', () => {
+  const projection = JSON.stringify([{ code: '001401', shares: 10, cost: 0 }]);
+  for (const latest of [
+    { schema: 4, v1Raw: projection },
+    { v3Raw: JSON.stringify({ schema: 5, holdings: [], opaque: 'keep' }), v1Raw: projection },
+  ]) {
+    const initial = {
+      [HOLDINGS_V3_KEY]: '{corrupt',
+      [HOLDINGS_BACKUP_LATEST_KEY]: JSON.stringify(latest),
+      [HOLDINGS_BACKUP_PREVIOUS_KEY]: JSON.stringify({ v1Raw: projection }),
+    };
+    const storage = memoryStorage(initial);
+    const loaded = loadHoldingsRepository(storage, { generateDeviceId: () => assert.fail('wrote identity') });
+    assert.equal(loaded.reason, 'future_schema_readonly');
+    assert.equal(loaded.document, null);
+    assert.deepEqual(Object.fromEntries(storage.values), initial);
+  }
+  const legacy = {
+    [HOLDINGS_V1_COMPAT_KEY]: '{corrupt',
+    fuyu_backup_latest: JSON.stringify({ schema: 4, holdings: JSON.parse(projection) }),
+    fuyu_backup_previous: JSON.stringify({ holdings: JSON.parse(projection) }),
+  };
+  const storage = memoryStorage(legacy);
+  assert.equal(loadHoldingsRepository(storage).reason, 'future_schema_readonly');
+  assert.deepEqual(Object.fromEntries(storage.values), legacy);
 });
 
 test('re-adding a tombstoned holding clears deletion and increments revision', () => {

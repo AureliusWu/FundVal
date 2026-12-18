@@ -4,7 +4,7 @@
 [![Version](https://img.shields.io/github/v/tag/AureliusWu/FundVal?sort=semver&style=flat-square&label=version)](https://github.com/AureliusWu/FundVal/tags) [![Build](https://github.com/AureliusWu/FundVal/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AureliusWu/FundVal/actions/workflows/ci.yml) [![Last commit](https://img.shields.io/github/last-commit/AureliusWu/FundVal?style=flat-square)](https://github.com/AureliusWu/FundVal/commits/main)
 <!-- project-badges:end -->
 
-当前版本：`16.0.2`。
+当前源码候选：`16.0.3`；当前线上版本：`16.0.2`。
 
 轻量、移动端优先的个人基金盘中观察 PWA，用于查看基金估值、净值涨跌、持仓市值和主要市场行情。它不做自动交易，也不构成投资建议。
 

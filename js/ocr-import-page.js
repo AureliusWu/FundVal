@@ -1,7 +1,7 @@
 // Keep the changed OCR module graph on one version even if an older PWA
 // service worker still serves unversioned JS from its stale cache.
-import { createFundMatchSession, detectAlipayHoldingSourceEvidence, matchFundCandidate, normalizeFundName } from './alipay-ocr-parser.js?v=16.0.2';
-import { loadFundCatalog } from './fund-catalog.js?v=16.0.2';
+import { createFundMatchSession, detectAlipayHoldingSourceEvidence, matchFundCandidate, normalizeFundName } from './alipay-ocr-parser.js?v=16.0.3';
+import { loadFundCatalog } from './fund-catalog.js?v=16.0.3';
 import {
   createHoldingImportPlan,
   holdingImportReviewStatus,
@@ -10,8 +10,8 @@ import {
   resolveCandidateSelectionAction,
   setHoldingImportRowEnabled,
   validateHoldingImportPlan,
-} from './holding-import-plan.js?v=16.0.2';
-import { reconstructOcrTableLayout } from './ocr-table-layout.js?v=16.0.2';
+} from './holding-import-plan.js?v=16.0.3';
+import { reconstructOcrTableLayout } from './ocr-table-layout.js?v=16.0.3';
 import { detectOcrCapabilities } from './ocr/capability.js';
 import {
   classifyOcrPerformanceError,
@@ -21,7 +21,7 @@ import {
 import { runStartupIntegrityChecks } from './resilience.js';
 import { safeRemoveItem, safeSetItem } from './storage.js';
 import { loadHoldingsRepository, withHoldingsLock } from './storage/holdings-repository.js';
-import { commitConfirmedImport } from './ocr/import-transaction.js?v=16.0.2';
+import { commitConfirmedImport } from './ocr/import-transaction.js?v=16.0.3';
 import { createOcrPageGuard } from './ocr/page-guard.js';
 
 const CACHE_KEY = 'fuyu_funds_cache_v1';
