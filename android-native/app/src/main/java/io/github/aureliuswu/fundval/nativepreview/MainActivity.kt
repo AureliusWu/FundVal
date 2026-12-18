@@ -51,6 +51,7 @@ import java.time.format.DateTimeFormatter
 class MainActivity : ComponentActivity() {
     private val model by viewModels<PreviewViewModel>()
     private val backupModel by viewModels<LegacyBackupPreviewModel>()
+    private val holdingsModel by viewModels<HoldingsModel>()
     private val chooseBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> backupModel.pick(uri) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,11 +60,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
             val backupState by backupModel.state.collectAsStateWithLifecycle()
+            val holdingsState by holdingsModel.state.collectAsStateWithLifecycle()
             FundValTheme {
-                if (backupState == BackupPreviewState.Closed) {
+                if (holdingsState.shown) {
+                    HoldingsScreen(holdingsState, HoldingsActions(
+                        holdingsModel::close, holdingsModel::openEditor, holdingsModel::type, holdingsModel::cancelEditor,
+                        holdingsModel::saveEditor, holdingsModel::remove, holdingsModel::refreshAfterConsent))
+                } else if (backupState == BackupPreviewState.Closed) {
                     PreviewScreen(state, model::selectMode, model::refresh,
                         WatchlistActions(model::openWatchlist, model::searchCatalog, model::updateWatchlist, model::setPersonalOptIn),
-                        viewBackup = backupModel::show)
+                        viewBackup = backupModel::show, viewHoldings = holdingsModel::open)
                 } else {
                     BackupPreviewScreen(backupState, choose = {
                         try {
@@ -119,6 +125,7 @@ internal data class WatchlistActions(
 internal fun PreviewScreen(
     state: PreviewState, selectMode: (Boolean) -> Unit, refresh: () -> Unit, watch: WatchlistActions? = null,
     viewBackup: (() -> Unit)? = null,
+    viewHoldings: (() -> Unit)? = null,
 ) {
     var selectedCode by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -147,6 +154,9 @@ internal fun PreviewScreen(
                         if (watch != null) TextButton(onClick = watch.open) { Text("我的自选") }
                     }
                 }
+                if (viewHoldings != null) item {
+                    Button(onClick = viewHoldings, modifier = Modifier.testTag("open-local-holdings")) { Text("我的持仓") }
+                }
                 if (viewBackup != null) item {
                     TextButton(onClick = viewBackup, modifier = Modifier.testTag("open-legacy-backup")) {
                         Text("查看旧版持仓备份")
@@ -159,7 +169,7 @@ internal fun PreviewScreen(
                     if (state.personal && state.personalFunds.isEmpty() && state.watchlistWritable) {
                         Caption("暂无自选。可按基金名称、拼音或 6 位代码添加。")
                     }
-                    Caption("公开行情仅供参考。此候选无真实持仓、交易、登录、OCR 或同步。")
+                    Caption("公开行情仅供参考。此候选不支持账户交易、OCR 或同步。")
                 }
             }
         } else {
