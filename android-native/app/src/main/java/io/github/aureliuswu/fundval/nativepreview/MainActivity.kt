@@ -1,11 +1,13 @@
 package io.github.aureliuswu.fundval.nativepreview
 
+import android.content.ActivityNotFoundException
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,15 +50,29 @@ import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<PreviewViewModel>()
+    private val backupModel by viewModels<LegacyBackupPreviewModel>()
+    private val chooseBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> backupModel.pick(uri) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
+            val backupState by backupModel.state.collectAsStateWithLifecycle()
             FundValTheme {
-                PreviewScreen(state, model::selectMode, model::refresh,
-                    WatchlistActions(model::openWatchlist, model::searchCatalog, model::updateWatchlist, model::setPersonalOptIn))
+                if (backupState == BackupPreviewState.Closed) {
+                    PreviewScreen(state, model::selectMode, model::refresh,
+                        WatchlistActions(model::openWatchlist, model::searchCatalog, model::updateWatchlist, model::setPersonalOptIn),
+                        viewBackup = backupModel::show)
+                } else {
+                    BackupPreviewScreen(backupState, choose = {
+                        try {
+                            chooseBackup.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                        } catch (_: ActivityNotFoundException) {
+                            backupModel.pickerUnavailable()
+                        }
+                    }, close = backupModel::close)
+                }
             }
         }
     }
@@ -102,6 +118,7 @@ internal data class WatchlistActions(
 @Composable
 internal fun PreviewScreen(
     state: PreviewState, selectMode: (Boolean) -> Unit, refresh: () -> Unit, watch: WatchlistActions? = null,
+    viewBackup: (() -> Unit)? = null,
 ) {
     var selectedCode by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -128,6 +145,11 @@ internal fun PreviewScreen(
                     } else {
                         WatchHeader(state, selectMode, refresh)
                         if (watch != null) TextButton(onClick = watch.open) { Text("我的自选") }
+                    }
+                }
+                if (viewBackup != null) item {
+                    TextButton(onClick = viewBackup, modifier = Modifier.testTag("open-legacy-backup")) {
+                        Text("查看旧版持仓备份")
                     }
                 }
                 items(state.funds, key = { it.code }) { fund ->
