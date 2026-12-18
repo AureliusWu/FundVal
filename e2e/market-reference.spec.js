@@ -3,14 +3,15 @@ import { expect, test } from '@playwright/test';
 const ORIGIN = `http://127.0.0.1:${Number(process.env.FUNDVAL_E2E_PORT || 4173)}`;
 const NOW = new Date('2026-12-18T14:00:00+08:00');
 const domestic = (change, target = '2026-12-18', base = '2026-12-17') => ({
-  kind: 'intraday_estimate', status: 'ok', source: 'sinan-estimate-proxy', est_realtime: true,
+  kind: 'intraday_estimate', status: 'ok', source: 'sinan-estimate-proxy', est_realtime: target === '2026-12-18',
   base_nav: 2, base_nav_date: base, value_nav: 2 * (1 + change / 100),
-  value_change: change, value_date: target, source_time: target + 'T13:59:00+08:00',
+  value_change: change, value_date: target, source_time: target + (target === '2026-12-18' ? 'T13:59:00+08:00' : 'T14:01:00+08:00'),
 });
 const official = (change, value, target = '2026-12-16', base = '2026-12-15') => ({
   kind: 'official_nav', status: 'latest_official', source: 'eastmoney_official_nav',
   base_nav: base == null ? null : 2, base_nav_date: base, value_nav: value,
   value_change: change, value_date: target, source_time: target,
+  diagnostics: { primary_reason: 'upstream_empty' },
 });
 
 const fixtures = {
@@ -21,7 +22,8 @@ const fixtures = {
   '000005': ['合成境内昨日估算', domestic(6, '2026-12-17', '2026-12-16')],
   '000006': ['合成仅有单位净值 QDII', official(null, 1.9754, '2026-12-16', null)],
   '000007': ['合成当日正式 QDII', official(3, 2.06, '2026-12-18', '2026-12-17')],
-  '000008': ['合成数据不可用', { kind: 'unavailable', status: 'unavailable', source: 'unavailable' }],
+  '000008': ['合成数据不可用', { kind: 'unavailable', status: 'unavailable', source: 'unavailable',
+    diagnostics: { primary_reason: 'upstream_empty' } }],
 };
 
 test('today sorting stays comparable; dated NAV and older estimates remain reference data on narrow screens', async ({ context, page }) => {
@@ -61,7 +63,8 @@ test('today sorting stays comparable; dated NAV and older estimates remain refer
   await expect(card('000001').locator('.quote-metric')).toHaveText('正式净值涨跌');
   await expect(card('000001').locator('time')).toHaveText('2026-12-16');
   await expect(card('000001').locator('.fund-pct')).toHaveText('+2.53%');
-  await expect(card('000005').locator('.quote-metric')).toHaveText('旧区间变动');
+  await expect(card('000005').locator('.quote-metric')).toHaveText('历史区间变动');
+  await expect(card('000005').locator('.fund-pct')).toHaveText('+6.00%');
   await expect(card('000006').locator('.quote-metric')).toHaveText('正式单位净值');
   await expect(card('000006').locator('.fund-pct')).toHaveText('1.9754');
   await expect(card('000007').locator('time')).toHaveText('2026-12-18');
