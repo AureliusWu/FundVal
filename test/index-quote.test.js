@@ -39,3 +39,19 @@ test('gold daily rejects wrong instrument and market, implausible dates, empty b
     assert.equal(normalizeGoldDaily(x, now), null);
   }
 });
+
+test('even a successful correct-contract live response without a source timestamp must use a dated bar', async () => {
+  const { fetchGoldFromEastmoney } = await import('../js/runtime/gold-provider.js');
+  const signal = new AbortController().signal;
+  const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  const urls = [];
+  const quote = await fetchGoldFromEastmoney(signal, operation => operation(signal), async url => {
+    const u = new URL(url); urls.push(u);
+    return Response.json({ rc: 0, data: u.hostname === 'push2.eastmoney.com'
+      ? { f43: 812.34, f57: 'AU9999', f107: 118, f60: 811, f124: 0, f170: 0.17 }
+      : bars([row(today)]) });
+  });
+  assert.deepEqual(urls.map(u => u.searchParams.get('secid')), ['118.AU9999', '118.AU9999']);
+  assert.deepEqual([quote.price, quote.market, quote.dailyDate, quote.observedAt, quote.status],
+    [801.25, 118, today, null, 'stale']);
+});

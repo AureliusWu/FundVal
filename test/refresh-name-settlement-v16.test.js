@@ -100,7 +100,7 @@ async function fixture({ holdResult = false, failure = false, conflict = false }
       items: [{ code: '600001', market: 'sh', name: 'Synthetic stock', ratio: 20 }] }; },
     indices: async () => INDEX_CODES.map(code => ({ code, price: 100, changePct: 0,
       observedAt: new Date(clock - 1000).toISOString(), status: 'current' })),
-    gold: async (_signal, dispatch) => dispatch(async () => ({ price: 100, changePct: 0,
+    gold: async (_signal, dispatch) => dispatch(async () => ({ market: 118, price: 100, changePct: 0,
       observedAt: new Date(clock - 1000).toISOString(), status: 'current', cached: false })),
     models: async () => [], qualifyHoldings: (_holding, items) => items.map(item => ({ ...item, quoteCode: item.market + item.code })),
     calculateHoldings: async () => null, normalizeTime: value => value,

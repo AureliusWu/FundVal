@@ -45,7 +45,6 @@ const GIST_ID_KEY = 'fuyu_gist_id';
 const GIST_SYNC_TIME_KEY = 'fuyu_gist_sync_time';
 const SYNC_META_KEY = 'fuyu_sync_meta_v1';
 const OCR_IMPORT_PENDING_KEY = 'fuyu_ocr_import_pending_v1';
-const GOLD_CACHE_KEY = 'fuyu_gold_cache_v2';
 const NOTIFY_DATE_KEY = 'fuyu_notify_1430_date_v1';
 // ── 缓存持久化黑名单（这些字段为瞬时 UI 状态，不写入 localStorage） ──
 const SKIP_CACHE_KEYS = ['_cached', 'message', 'quoteCandidates'];
@@ -952,7 +951,7 @@ async function runRefresh(context, options) {
             if (cfg.source === 'gold') {
               if (!components.gold) return indexCache[index];
               const quote = goldEntry?.payload;
-              if (!quote) return loadGoldCache() || staleIndexItem(null, cfg.name);
+              if (!quote) return staleIndexItem(null, cfg.name);
               return { ...quote, name: cfg.name, cached: true,
                 status: !quote.dailyDate && Date.now() < goldEntry.expiresAt ? indexQuoteStatus(quote.observedAt) : 'stale' };
             }
@@ -1715,23 +1714,6 @@ const pageNavigation = createPageNavigation({ window, showPage: showPagePanel })
 
 // ── 指数行情条（腾讯 JSONP 仅在无同源存储权限的隔离 Bridge 内执行） ────
 // ── 黄金 AU9999 实时金价（复刻司南基金：东方财富同合约分时、日线与持久缓存） ──
-function loadGoldCache() {
-  try {
-    var raw = safeGetItem(GOLD_CACHE_KEY);
-    var cache = raw ? JSON.parse(raw) : null;
-    if (!cache || !Number.isFinite(cache.price) || cache.price <= 0) return null;
-    const observed = parseQuoteTimestamp(cache.observedAt);
-    if (observed == null || observed > Date.now() || Date.now() - observed > 7 * 86400000) return null;
-    if (Date.now() - (cache.time || 0) > 7 * 24 * 60 * 60 * 1000) return null;
-    return {
-      name: '黄金9999', price: cache.price, changePct: cache.changePct,
-      observedAt: cache.observedAt || null,
-      status: 'stale', cached: true,
-    };
-  } catch(e) { return null; }
-}
-
-
 async function fetchGoldFromEastmoney(signal, dispatch) {
   const gold = await import('./runtime/gold-provider.js');
   return gold.fetchGoldFromEastmoney(signal, dispatch, (url, options) => fetchWithTimeout(url, options, TIMING.INDEX_JSONP_TIMEOUT));

@@ -100,7 +100,7 @@ function payloadFor(spec, payload, now, strict = false) {
   const common = ['code', 'source', 'sourceTier', 'cached', 'status', 'fetchedAt', 'cachedAt'];
   const fields = { nav: ['nav', 'prevNav', 'date', 'prevDate', 'change', 'changeAmt', 'fundName', 'meta'],
     holdings: ['sourceStatus', 'wireVersion', 'reportDate', 'items'], meta: ['meta'],
-    gold: ['name', 'price', 'changePct', 'observedAt', 'dailyDate'], indices: ['codes', 'quotes'], estimates: ['codes', 'rows'] }[spec.kind];
+    gold: ['name', 'price', 'changePct', 'observedAt', 'dailyDate', 'market'], indices: ['codes', 'quotes'], estimates: ['codes', 'rows'] }[spec.kind];
   const allowed = [...common, ...fields];
   if (strict && Object.keys(payload).some(key => !allowed.includes(key))) return null;
   if (own(payload, 'fetchedAt')) {
@@ -130,7 +130,7 @@ function payloadFor(spec, payload, now, strict = false) {
   } else if (spec.kind === 'meta') {
     if (!metadata(payload.meta)) return null;
   } else if (spec.kind === 'gold') {
-    if (own(payload, 'name') && !safeString(payload.name)) return null;
+    if (payload.market !== 118 || own(payload, 'name') && !safeString(payload.name)) return null;
     if (own(payload, 'dailyDate')) {
       if (payload.status !== 'stale' || payload.observedAt !== null || !positive(payload.price)
         || !optionalNumber(payload.changePct) || !recentGoldDate(payload.dailyDate, now)) return null;

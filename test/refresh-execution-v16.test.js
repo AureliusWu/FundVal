@@ -89,7 +89,7 @@ function indexQuotes(at = NOW) {
     observedAt: new Date(at - 1000).toISOString(), status: 'current' }));
 }
 function goldQuote(at = NOW) {
-  return { price: 100, changePct: 0, observedAt: new Date(at - 1000).toISOString(),
+  return { market: 118, price: 100, changePct: 0, observedAt: new Date(at - 1000).toISOString(),
     status: 'current', cached: false };
 }
 

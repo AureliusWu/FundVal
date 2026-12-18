@@ -838,13 +838,17 @@ test('gold ticker falls back to the same dated bar on a cold page without labeli
   await expect(item).toContainText('09-29 日线参考');
   expect(h.requests('cold', 'goldDaily').map(x => new URL(x.url).searchParams.get('secid'))).toEqual(['118.AU9999']);
   const cached = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).refreshResources['gold:AU9999'], FUND_CACHE);
-  expect(cached.payload).toMatchObject({ dailyDate: '2026-09-29', status: 'stale', observedAt: null });
+  expect(cached.payload).toMatchObject({ market: 118, dailyDate: '2026-09-29', status: 'stale', observedAt: null });
   h.state.failAll = true;
   await page.reload(); await h.settle(page);
   await expect(item).toContainText('09-29 日线参考');
 });
 
 test('gold ticker refuses a different contract and offers the original quote page when no cache exists', async ({ context, page }) => {
+  await context.addInitScript(() => {
+    if (window === window.top) localStorage.setItem('fuyu_gold_cache_v2', JSON.stringify({
+      price: 888.88, changePct: 9.9, observedAt: '2026-09-29T06:29:00Z', time: 1790663399000 }));
+  });
   const h = await installHarness(context, { failGold: true, dailyGold: { code: 'iAu999', market: 118,
     klines: ['2026-09-29,800,801.25,802,799,500,400000,0.4,0,0,0'] } });
   await page.goto('/'); await h.settle(page);

@@ -13,7 +13,7 @@ const nav = extra => ({ code: CODE, source: 'eastmoney-official-nav', status: 'c
   changeAmt: 0.1, fundName: 'Synthetic fund', meta: { ...META }, ...extra });
 const holdings = extra => ({ code: CODE, source: 'sinan-holdings-proxy', status: 'ok', sourceStatus: 'ok', wireVersion: 2,
   reportDate: '2026-06-30', items: [{ code: '600001', name: 'Synthetic stock', market: 'sh', ratio: 20 }], ...extra });
-const gold = extra => ({ code: 'AU9999', source: 'eastmoney-security-quote', price: 100, changePct: 0,
+const gold = extra => ({ code: 'AU9999', market: 118, source: 'eastmoney-security-quote', price: 100, changePct: 0,
   observedAt: '2026-09-30T05:59:00Z', status: 'current', cached: false, ...extra });
 const indices = () => ({ source: 'tencent-market-quote', codes: [...INDEX_CODES], quotes: INDEX_CODES.map((code, index) => ({
   code, price: 100 + index, changePct: index ? null : 0, observedAt: '2026-09-30T05:59:00Z', status: 'current',
@@ -81,13 +81,25 @@ test('gold retains a real zero or null change and rejects wrong identities or fu
   assert.equal(entry.payload.changePct, 0);
   assert.equal(entry.ttlMs, TTL.GOLD);
   assert.equal(make('gold:AU9999', gold({ changePct: null }), makeOptions('2026-09-30')).payload.changePct, null);
-  for (const extra of [{ code: 'AU999' }, { source: 'tencent-market-quote' }, { price: 0 }, { price: null },
+  for (const extra of [{ code: 'AU999' }, { market: 113 }, { market: undefined }, { source: 'tencent-market-quote' }, { price: 0 }, { price: null },
     { changePct: false }, { observedAt: null }, { observedAt: '2026-09-30T06:00:01Z' }, { cached: true }]) {
     assert.equal(make('gold:AU9999', gold(extra), makeOptions('2026-09-30')), null);
   }
   const old = make('gold:AU9999', gold({ observedAt: '2026-09-29T05:00:00Z', status: 'stale' }), makeOptions('2026-09-29'));
   assert.equal(old.payload.status, 'stale');
   assert.equal(old.payload.observedAt, '2026-09-29T05:00:00Z');
+});
+
+test('pre-fix aggregate gold with no verified market is never reused even while TTL is fresh', async () => {
+  const { makeRefreshResourceEntry: make, readRefreshResources: read } = await module();
+  const key = 'gold:AU9999';
+  const entry = make(key, gold(), makeOptions('2026-09-30'));
+  const legacy = structuredClone(entry); delete legacy.payload.market;
+  assert.ok(read({ refreshResources: { [key]: entry } }, { now: NOW }).entries[key]);
+  for (const candidate of [legacy, { ...entry, payload: { ...entry.payload, market: 114 } }]) {
+    const { entries, cacheIndex } = read({ refreshResources: { [key]: candidate } }, { now: NOW });
+    assert.equal(entries[key], undefined); assert.equal(cacheIndex[key], undefined);
+  }
 });
 
 test('indices require the exact requested identities and preserve per-instrument dates and quality', async () => {
