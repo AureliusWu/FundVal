@@ -300,7 +300,7 @@ test('two previously restored profiles rebind only their envelopes and retain in
   const profiles = ['001403', '001404'].map((code, i) => {
     const deviceId = 'device:profile-' + i;
     const prior = document([...baseRows, holding(code, { deviceId, updatedAt: T2 })], { deviceId: wrongId });
-    const raw = canonicalHoldingsDocument(prior);
+    const raw = JSON.stringify(prior, null, 2);
     const backup = JSON.stringify({ v3Raw: raw });
     const storage = memoryStorage({
       [HOLDINGS_DEVICE_KEY]: deviceId,

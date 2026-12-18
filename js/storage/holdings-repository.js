@@ -247,7 +247,8 @@ export function persistHoldingsDocument(storage = defaultStorage(), value, optio
   const recovery = recoverPendingRepositoryTransaction(storage);
   if (!recovery.ok) return { ok: false, reason: recovery.reason, document: null };
   const previous = transactionSnapshot(storage);
-  if (options.expectedDocument && previous.v3Raw !== canonicalHoldingsDocument(options.expectedDocument)) {
+  const expectedRaw = options.expectedV3Raw ?? (options.expectedDocument && canonicalHoldingsDocument(options.expectedDocument));
+  if (expectedRaw != null && previous.v3Raw !== expectedRaw) {
     return { ok: false, reason: 'stale_local_document', document: null };
   }
   if (options.backup !== false && !backupRepositoryState(storage, options)) {
@@ -381,7 +382,7 @@ export function loadHoldingsRepository(storage = defaultStorage(), options = {})
       if (current.document.deviceId !== deviceId) {
         // Repair envelopes written by old restore paths; preserve row authors and backups.
         const saved = persistHoldingsDocument(storage, { ...current.document, deviceId }, {
-          ...options, backup: false, expectedDocument: current.document,
+          ...options, backup: false, expectedV3Raw: currentRaw,
         });
         if (!saved.ok) return { ...saved, document: null, legacy: [], deviceId };
         return { ...saved, reason: 'device_identity_rebound', migrated: false, recovered: false, deviceId };
