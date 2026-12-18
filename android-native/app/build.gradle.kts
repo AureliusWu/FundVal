@@ -1,7 +1,29 @@
+import org.gradle.api.tasks.Sync
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// The production artifact is opt-in and has no signing configuration here.
+val productionEnabled = providers.gradleProperty("fundvalProduction").orNull?.let {
+    require(it == "true" || it == "false") { "fundvalProduction must be true or false" }
+    it == "true"
+} ?: false
+val productionName = providers.gradleProperty("fundvalProductionVersionName").orNull
+val productionCode = providers.gradleProperty("fundvalProductionVersionCode").orNull?.toIntOrNull()
+val productionPrevious = providers.gradleProperty("fundvalProductionPreviousVersionCode").orNull?.toIntOrNull()
+
+if (productionEnabled) {
+    require(productionName?.matches(Regex("(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})")) == true &&
+        productionName != "0.0.0") { "Set -PfundvalProductionVersionName to a stable, non-placeholder X.Y.Z" }
+    require(productionCode != null && productionCode in 1..2_100_000_000) {
+        "Set -PfundvalProductionVersionCode to an Android version code in 1..2100000000"
+    }
+    require(productionPrevious != null && productionPrevious in 0 until productionCode) {
+        "Set -PfundvalProductionPreviousVersionCode to the last signed .native version code (0 only before its first release); the new code must be greater"
+    }
 }
 
 android {
@@ -19,10 +41,33 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    flavorDimensions += "channel"
+    productFlavors {
+        create("preview") { dimension = "channel" }
+        create("production") {
+            dimension = "channel"
+            applicationId = "io.github.aureliuswu.fundval.native"
+            if (productionEnabled) {
+                versionCode = requireNotNull(productionCode)
+                versionName = requireNotNull(productionName)
+            }
+        }
+    }
+    buildTypes.named("release") {
+        isDebuggable = false
+        signingConfig = null
+    }
     buildTypes.named("debug") {
         if (providers.gradleProperty("previewUnsigned").orNull == "true") signingConfig = null
     }
     buildFeatures { compose = true }
+}
+
+androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        val isProduction = variant.productFlavors.any { it.first == "channel" && it.second == "production" }
+        variant.enable = if (isProduction) productionEnabled && variant.buildType == "release" else variant.buildType == "debug"
+    }
 }
 
 kotlin {
@@ -47,3 +92,13 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+
+// Package only the existing public, source-controlled names/codes/pinyin catalog.
+val generatedWatchlistAssets = layout.buildDirectory.dir("generated/watchlistAssets")
+val bundleFundCatalog by tasks.registering(Sync::class) {
+    from(rootProject.layout.projectDirectory.file("../data/fund-catalog.json"))
+    into(generatedWatchlistAssets)
+}
+android.sourceSets.getByName("main").assets.srcDir(generatedWatchlistAssets)
+tasks.named("preBuild").configure { dependsOn(bundleFundCatalog) }

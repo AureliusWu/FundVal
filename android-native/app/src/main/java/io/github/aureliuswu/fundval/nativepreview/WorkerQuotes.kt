@@ -198,7 +198,7 @@ internal enum class FailureKind(val code: String, val explanation: String) {
     HTTP("HTTP", "行情服务返回了非成功状态。可稍后重试。"),
     CONTENT("CONTENT", "行情服务返回的内容不是可用的 JSON。可稍后重试。"),
     RESPONSE("RESPONSE", "行情响应内容或格式异常。可稍后重试。"),
-    EMPTY("EMPTY", "服务已响应，但没有这次可用的示例行情。可稍后重试。"),
+    EMPTY("EMPTY", "服务已响应，但没有这次可用的行情。可稍后重试。"),
     NETWORK("NETWORK", "连接中断或读取失败。可换网络后重试。"),
 }
 
@@ -222,6 +222,7 @@ internal fun classifyNetworkFailure(error: IOException): QuoteFailure =
 internal fun parsePublicResponse(
     status: Int,
     contentType: String?,
+    expectedCodes: Set<String>,
     body: () -> String,
     received: () -> Instant,
 ): Map<String, QuoteRecord> {
@@ -232,7 +233,7 @@ internal fun parsePublicResponse(
     }
     val payload = body()
     val quotes = try {
-        parseWorker(payload, publicFunds.map { it.code }.toSet(), received())
+        parseWorker(payload, expectedCodes, received())
     } catch (_: JsonParseException) {
         throw QuoteFetchException(QuoteFailure(FailureKind.RESPONSE))
     }
@@ -244,8 +245,8 @@ internal object PublicEstimates {
     private const val ENDPOINT = "https://sinan-estimate-push.ligugu69.workers.dev/estimates"
     private const val MAX_BYTES = 128 * 1024
 
-    fun fetch(): Map<String, QuoteRecord> {
-        val codes = publicFunds.map { it.code }
+    fun fetch(codes: List<String>): Map<String, QuoteRecord> {
+        require(requestableCodes(codes))
         val connection = URL(ENDPOINT + "?codes=" + codes.joinToString(",")).openConnection() as HttpsURLConnection
         connection.requestMethod = "GET"
         connection.instanceFollowRedirects = false
@@ -257,7 +258,7 @@ internal object PublicEstimates {
             // Fetch status before inspecting headers; never consume redirect/error bodies or persist diagnostics.
             val status = connection.responseCode
             val contentType = if (status == 200) connection.contentType else null
-            parsePublicResponse(status, contentType, body = {
+            parsePublicResponse(status, contentType, codes.toSet(), body = {
                 val deadline = System.nanoTime() + 15_000_000_000L
                 connection.inputStream.use { input ->
                     val output = ByteArrayOutputStream()

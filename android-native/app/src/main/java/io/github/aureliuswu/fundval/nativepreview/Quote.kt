@@ -13,18 +13,6 @@ internal enum class QuoteType(val label: String) {
 }
 
 internal data class Fund(val code: String, val name: String)
-internal val publicFunds = listOf(
-    Fund("000001", "华夏成长混合"),
-    Fund("000051", "华夏沪深300ETF联接A"),
-    Fund("005844", "东方人工智能主题混合A"),
-    Fund("012920", "易方达全球成长精选混合(QDII)人民币A")
-)
-internal val demoFunds = listOf(
-    Fund("DEMO01", "演示 · 国内指数"),
-    Fund("DEMO02", "演示 · 平盘基金"),
-    Fund("DEMO03", "演示 · 海外基金"),
-    Fund("DEMO04", "演示 · 暂无行情")
-)
 
 internal data class Quote(
     val type: QuoteType,
@@ -46,8 +34,17 @@ internal data class PreviewState(
     val updatedCodes: Set<String> = emptySet(),
     val refresh: RefreshState = RefreshState.IDLE,
     val failure: QuoteFailure? = null,
+    val personal: Boolean = false,
+    val personalOptIn: Boolean = false,
+    val personalFunds: List<Fund> = emptyList(),
+    val watchlistWritable: Boolean = true,
+    val savingWatchlist: Boolean = false,
+    val watchlistMessage: String? = null,
+    val catalogFailed: Boolean = false,
+    val catalogLoading: Boolean = false,
+    val catalogMatches: List<Fund> = emptyList(),
 ) {
-    val funds get() = if (live) publicFunds else demoFunds
+    val funds get() = if (personal) personalFunds else if (live) publicFunds else demoFunds
     fun quoteFor(fund: Fund): QuoteUi {
         if (!live) return QuoteUi(demoQuotes[fund.code], false, null)
         val record = records[fund.code] ?: return QuoteUi(null, false, null)
@@ -55,17 +52,6 @@ internal data class PreviewState(
     }
 }
 
-private val demoQuotes = mapOf(
-    "DEMO01" to Quote(QuoteType.INTRADAY, BigDecimal("1.236"), BigDecimal("0.86"),
-        LocalDate.parse("2026-09-30"), LocalDate.parse("2026-09-29"), BigDecimal("1.2255"),
-        "2026-09-30 14:30", "合成样本"),
-    "DEMO02" to Quote(QuoteType.OFFICIAL, BigDecimal("1.23"), BigDecimal.ZERO,
-        LocalDate.parse("2026-09-29"), LocalDate.parse("2026-09-28"), BigDecimal("1.23"),
-        null, "合成样本"),
-    "DEMO03" to Quote(QuoteType.QDII, null, BigDecimal("-0.42"),
-        LocalDate.parse("2026-09-30"), LocalDate.parse("2026-09-28"), BigDecimal("1.82"),
-        "2026-09-30 08:00", "合成样本")
-)
 
 internal fun formatChange(value: BigDecimal?): String {
     if (value == null) return "—"
@@ -83,8 +69,7 @@ internal fun formatNav(value: BigDecimal?): String = value?.toPlainString() ?: "
 internal fun sourceLabel(source: String) = when (source) {
     "eastmoney_official_nav" -> "东方财富 · 司南公开接口"
     "eastmoney_fundgz", "eastmoney_fundgz_js", "eastmoney_jsonp" -> "东方财富 · 司南公开接口"
-    "合成样本" -> "合成样本"
-    else -> "司南公开接口"
+    else -> syntheticSourceLabel(source) ?: "司南公开接口"
 }
 
 internal fun quoteTags(shown: QuoteUi, quote: Quote, live: Boolean, today: LocalDate): List<String> =

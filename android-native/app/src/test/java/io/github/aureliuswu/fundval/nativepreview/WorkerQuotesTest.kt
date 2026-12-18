@@ -78,7 +78,6 @@ class WorkerQuotesTest {
         assertTrue(parse(estimate().with("kind", "holdings_model")).isEmpty())
         val qdii = estimate().with("kind", "qdii_next_nav_estimate").with("target_nav_date", "2026-10-01")
         assertTrue(parse(qdii).isEmpty())
-        assertEquals(QuoteType.QDII, PreviewState().quoteFor(demoFunds[2]).quote?.type)
     }
 
     @Test fun identicalRetryCannotResetAcquisitionOrDropAnExistingValue() {
@@ -108,11 +107,12 @@ class WorkerQuotesTest {
         val (merged, changed) = reconcile(before, next)
         assertEquals(setOf("000001"), changed)
         assertEquals(before["000051"], merged["000051"])
-        val state = PreviewState(live = true, records = merged, updatedCodes = changed)
-        assertFalse(state.quoteFor(publicFunds[0]).cached)
-        assertTrue(state.quoteFor(publicFunds[1]).cached)
-        assertNull(state.quoteFor(publicFunds[2]).quote)
-        assertEquals(before["000051"]?.received, state.quoteFor(publicFunds[1]).received)
+        val selected = listOf(Fund("000001", "Fixture A"), Fund("000051", "Fixture B"), Fund("005844", "Fixture C"))
+        val state = PreviewState(live = true, records = merged, updatedCodes = changed, personal = true, personalFunds = selected)
+        assertFalse(state.quoteFor(selected[0]).cached)
+        assertTrue(state.quoteFor(selected[1]).cached)
+        assertNull(state.quoteFor(selected[2]).quote)
+        assertEquals(before["000051"]?.received, state.quoteFor(selected[1]).received)
     }
 
     @Test fun datedOrObservedRegressionCannotReplaceCache() {
@@ -176,10 +176,10 @@ class WorkerQuotesTest {
 
     @Test fun diagnosticsClassifyResponseAndNeverReadHttpErrorBody() {
         val body = """{"status":"degraded","items":[PLACEHOLDER]}""".replace("PLACEHOLDER", official().toString())
-        val result = parsePublicResponse(200, "Application/JSON; charset=utf-8", { body }) { received }
+        val result = parsePublicResponse(200, "Application/JSON; charset=utf-8", codes, { body }) { received }
         assertEquals(QuoteType.OFFICIAL, result.getValue("000001").quote.type)
         fun failure(status: Int, mime: String?, response: () -> String) =
-            assertThrows(QuoteFetchException::class.java) { parsePublicResponse(status, mime, response) { received } }.failure
+            assertThrows(QuoteFetchException::class.java) { parsePublicResponse(status, mime, codes, response) { received } }.failure
         assertEquals("HTTP 403", failure(403, null) { error("Response must not be read") }.code)
         assertEquals(FailureKind.CONTENT, failure(200, "text/html") { error("Response must not be read") }.kind)
         assertEquals(FailureKind.RESPONSE, failure(200, "application/json") { "{bad" }.kind)
