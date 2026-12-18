@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -53,6 +54,9 @@ class MainActivity : ComponentActivity() {
     private val backupModel by viewModels<LegacyBackupPreviewModel>()
     private val holdingsModel by viewModels<HoldingsModel>()
     private val chooseBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> backupModel.pick(uri) }
+    private val createBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        backupModel.exportTo(uri)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,6 +65,18 @@ class MainActivity : ComponentActivity() {
             val state by model.state.collectAsStateWithLifecycle()
             val backupState by backupModel.state.collectAsStateWithLifecycle()
             val holdingsState by holdingsModel.state.collectAsStateWithLifecycle()
+            val exportRequest by backupModel.exportRequest.collectAsStateWithLifecycle()
+            LaunchedEffect(exportRequest) {
+                val kind = exportRequest ?: return@LaunchedEffect
+                if (backupModel.takeExportPicker(kind)) {
+                    try {
+                        createBackup.launch(if (kind == PortfolioExportKind.CURRENT)
+                            "fuyu-holdings.json" else "fuyu-holdings-before-import.json")
+                    } catch (_: ActivityNotFoundException) {
+                        backupModel.pickerUnavailable()
+                    }
+                }
+            }
             FundValTheme {
                 if (holdingsState.shown) {
                     HoldingsScreen(holdingsState, HoldingsActions(
@@ -77,7 +93,8 @@ class MainActivity : ComponentActivity() {
                         } catch (_: ActivityNotFoundException) {
                             backupModel.pickerUnavailable()
                         }
-                    }, close = backupModel::close)
+                    }, close = backupModel::close, confirmImport = backupModel::confirmImport,
+                        export = backupModel::beginExport)
                 }
             }
         }
@@ -159,7 +176,7 @@ internal fun PreviewScreen(
                 }
                 if (viewBackup != null) item {
                     TextButton(onClick = viewBackup, modifier = Modifier.testTag("open-legacy-backup")) {
-                        Text("查看旧版持仓备份")
+                        Text("持仓备份与迁移")
                     }
                 }
                 items(state.funds, key = { it.code }) { fund ->

@@ -73,12 +73,17 @@ internal data class HoldingsUi(
     override fun toString() = "HoldingsUi([redacted])"
 }
 
-internal class HoldingsModel(app: Application) : AndroidViewModel(app) {
-    private val directory = app.noBackupFilesDir
-    private val repository = LocalPortfolioRepository(
-        AtomicPortfolioSlot(File(directory, "native-portfolio-schema3-v1.json")),
-        AtomicPortfolioSlot(File(directory, "native-portfolio-previous-v1.json")),
+internal fun localPortfolioRepository(app: Application): LocalPortfolioRepository {
+    val path = app.noBackupFilesDir
+    return LocalPortfolioRepository(
+        AtomicPortfolioSlot(File(path, "native-portfolio-schema3-v1.json")),
+        AtomicPortfolioSlot(File(path, "native-portfolio-previous-v1.json")),
+        AtomicPortfolioSlot(File(path, "native-portfolio-before-import-v1.json")),
     ) { "native-" + UUID.randomUUID() }
+}
+
+internal class HoldingsModel(app: Application) : AndroidViewModel(app) {
+    private val repository = localPortfolioRepository(app)
     private val mutable = MutableStateFlow(HoldingsUi())
     val state = mutable.asStateFlow()
     private var session: PortfolioSession? = null
@@ -171,7 +176,7 @@ internal class HoldingsModel(app: Application) : AndroidViewModel(app) {
     }
     fun refreshAfterConsent() {
         val state = mutable.value
-        val codes = state.rows.map { it.fundCode }
+        val codes = state.rows.take(MAX_ACTIVE_HOLDINGS).map { it.fundCode }
         if (!state.shown || state.refreshing || state.saving || !state.writable || !requestableCodes(codes)) return
         val requestGeneration = ++generation
         mutable.value = state.copy(refreshing = true, confirmedCodes = emptySet(), quoteMessage = null)

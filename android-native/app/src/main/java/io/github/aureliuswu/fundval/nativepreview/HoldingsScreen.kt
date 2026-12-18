@@ -74,6 +74,7 @@ internal fun HoldingsScreen(state: HoldingsUi, actions: HoldingsActions) {
                             enabled = state.writable && !state.saving && !state.refreshing) {
                             Text("查询持仓净值")
                         }
+                        if (state.rows.size > MAX_ACTIVE_HOLDINGS) Text("本次只查询按代码排列的前 50 只；其他持仓仍在本机。")
                         val fresh = state.quotes.filterKeys { it in state.confirmedCodes }
                         val coverage = portfolioValuation(state.rows, fresh)
                         Text("本轮有效正式净值：${coverage.covered}/${coverage.total} 只",
@@ -105,7 +106,7 @@ internal fun HoldingsScreen(state: HoldingsUi, actions: HoldingsActions) {
     }
     if (consent) {
         AlertDialog(onDismissRequest = { consent = false }, title = { Text("允许本次查询持仓净值？") },
-            text = { Text("本次仅向司南公开接口发送持仓基金代码。服务可见连接 IP；不发送份额、成本、金额、设备标识或账户。") },
+            text = { Text("本次仅向司南公开接口发送本次查询的持仓基金代码。服务可见连接 IP；不发送份额、成本、金额、设备标识或账户。") },
             confirmButton = { TextButton(onClick = { consent = false; actions.confirmedRefresh() }) { Text("允许本次查询") } },
             dismissButton = { TextButton(onClick = { consent = false }) { Text("取消") } })
     }

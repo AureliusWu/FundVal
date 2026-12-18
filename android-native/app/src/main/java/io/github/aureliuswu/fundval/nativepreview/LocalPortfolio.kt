@@ -11,12 +11,21 @@ import java.time.format.DateTimeFormatterBuilder
 import java.time.temporal.ChronoUnit
 
 internal const val MAX_ACTIVE_HOLDINGS = 50
-private const val MAX_LOCAL_ROWS = 2000
+internal const val MAX_LOCAL_ROWS = 2000
 private const val MAX_REVISION = 9_007_199_254_740_991L
 private val amountText = Regex("[0-9]{1,12}([.][0-9]{1,12})?")
 private val localId = Regex("native-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 private val devicePrefix = Regex("""^\{"schema":3,"deviceId":"(native-[0-9a-f-]{36})","updatedAt":""")
 private val fullInstant = DateTimeFormatterBuilder().appendInstant(3).toFormatter()
+
+private fun schema3Timestamp(value: Instant): String {
+    val formatted = fullInstant.format(value)
+    if (formatted.first() != '+' && formatted.first() != '-') return formatted
+    val separator = formatted.indexOf('-', startIndex = 1)
+    // ECMAScript's canonical ISO string uses six digits after an expanded-year sign.
+    return formatted.substring(0, 1) + formatted.substring(1, separator).padStart(6, '0') + formatted.substring(separator)
+}
+
 
 internal class LocalPortfolio(val deviceId: String, val updatedAt: Instant, rows: List<LegacySafHolding>) {
     val rows: List<LegacySafHolding> = java.util.Collections.unmodifiableList(ArrayList(rows))
@@ -96,7 +105,7 @@ internal fun encodeLocalPortfolio(document: LocalPortfolio): ByteArray {
         json.beginObject()
         json.name("schema").value(3)
         json.name("deviceId").value(document.deviceId)
-        json.name("updatedAt").value(fullInstant.format(document.updatedAt))
+        json.name("updatedAt").value(schema3Timestamp(document.updatedAt))
         json.name("holdings").beginArray()
         for (row in document.rows.sortedBy { it.id }) {
             json.beginObject()
@@ -105,9 +114,9 @@ internal fun encodeLocalPortfolio(document: LocalPortfolio): ByteArray {
             json.name("fundName").value(row.fundName)
             json.name("shares").value(row.shares)
             json.name("costNav").value(row.costNav)
-            json.name("createdAt").value(fullInstant.format(row.createdAt))
-            json.name("updatedAt").value(fullInstant.format(row.updatedAt))
-            json.name("deletedAt").value(row.deletedAt?.let(fullInstant::format))
+            json.name("createdAt").value(schema3Timestamp(row.createdAt))
+            json.name("updatedAt").value(schema3Timestamp(row.updatedAt))
+            json.name("deletedAt").value(row.deletedAt?.let(::schema3Timestamp))
             json.name("revision").value(row.revision)
             json.name("deviceId").value(row.originDeviceId)
             json.name("note").value(row.note)
@@ -143,7 +152,8 @@ internal class PortfolioSession internal constructor(val portfolio: LocalPortfol
 }
 
 internal class LocalPortfolioRepository(
-    private val main: PortfolioSlot, private val previous: PortfolioSlot, private val freshId: () -> String,
+    private val main: PortfolioSlot, private val previous: PortfolioSlot,
+    private val preImport: PortfolioSlot? = null, private val freshId: () -> String,
 ) {
     fun open(): PortfolioSession? = synchronized(processLock) {
         try {
@@ -162,11 +172,37 @@ internal class LocalPortfolioRepository(
         catch (_: IllegalArgumentException) { null }
     }
 
+    fun applyImport(prepared: PreparedPortfolioImport): PortfolioImportWrite = synchronized(processLock) {
+        try {
+            if (!sameBytes(main.read(), prepared.baseline.baseline)) return@synchronized PortfolioImportWrite.STALE
+            if (saveChecked(prepared.baseline, prepared.candidate, pinBeforeImport = true) == null) {
+                PortfolioImportWrite.UNVERIFIED
+            } else {
+                PortfolioImportWrite.SAVED
+            }
+        } catch (_: IOException) { PortfolioImportWrite.UNVERIFIED }
+        catch (_: SecurityException) { PortfolioImportWrite.UNVERIFIED }
+        catch (_: IllegalArgumentException) { PortfolioImportWrite.UNVERIFIED }
+    }
+
+    fun exportBytes(kind: PortfolioExportKind): ByteArray? = synchronized(processLock) {
+        try {
+            val source = when (kind) {
+                PortfolioExportKind.CURRENT -> main
+                PortfolioExportKind.PRE_IMPORT -> preImport
+            }
+            source?.read()?.takeIf { decodeLocalPortfolio(it) != null }?.copyOf()
+        } catch (_: IOException) { null }
+        catch (_: SecurityException) { null }
+    }
+
     // Activity recreation or a second Activity instance can otherwise run a
     // check/write pair against the same files concurrently. App has one process.
     private companion object { val processLock = Any() }
 
-    private fun saveChecked(base: PortfolioSession, replacement: LocalPortfolio): PortfolioSession? {
+    private fun saveChecked(
+        base: PortfolioSession, replacement: LocalPortfolio, pinBeforeImport: Boolean = false,
+    ): PortfolioSession? {
         val current = main.read()
         if (!sameBytes(current, base.baseline)) return null
         if (replacement.deviceId != base.portfolio.deviceId || replacement.updatedAt < base.portfolio.updatedAt) return null
@@ -176,6 +212,13 @@ internal class LocalPortfolioRepository(
             if (decodeLocalPortfolio(current) == null) return null
             previous.write(current)
             if (!sameBytes(previous.read(), current)) return null
+        }
+        if (pinBeforeImport) {
+            val checkpoint = preImport ?: return null
+            val before = current ?: encodeLocalPortfolio(base.portfolio)
+            if (decodeLocalPortfolio(before) == null) return null
+            checkpoint.write(before)
+            if (!sameBytes(checkpoint.read(), before)) return null
         }
         main.write(next)
         if (!sameBytes(main.read(), next)) return null
