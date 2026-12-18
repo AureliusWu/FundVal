@@ -69,15 +69,18 @@ test('diagnostics uses the same verified mainland holiday as the home market clo
   assert.equal(view.writes(), 0);
 });
 
-test('expired 2027 and missing exchange calendars cannot claim verified open sessions', async t => {
+test('diagnostics distinguishes verified JPX 2027 from expired mainland and missing exchange calendars', async t => {
   const at = Date.parse('2027-01-04T02:00:00Z');
   t.mock.timers.enable({ apis: ['Date'], now: at });
   const view = harness(t, { holdings: [
     { name: 'Synthetic mainland mixed fund' }, { name: '恒生指数' }, { name: '日经指数' }, { name: '韩国指数' },
   ] });
   const summary = await view.center.refreshDiagnosticsCenter();
-  assert.match(summary, /当前市场：cn 未知；hk 未知；jp 未知；kr 未知/);
-  for (const market of ['cn', 'hk', 'jp', 'kr']) {
+  assert.match(summary, /当前市场：cn 未知；hk 未知；jp 交易中；kr 未知/);
+  const japan = assertMarket(summary, 'jp', at);
+  assert.equal(japan.calendarStatus, 'valid');
+  assert.equal(japan.isTradingDay, true);
+  for (const market of ['cn', 'hk', 'kr']) {
     const clock = assertMarket(summary, market, at);
     assert.equal(clock.calendarStatus, 'unverified');
     assert.equal(clock.isTradingDay, null);
