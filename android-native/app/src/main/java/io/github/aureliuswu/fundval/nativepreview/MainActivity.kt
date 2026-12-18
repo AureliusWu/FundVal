@@ -125,11 +125,11 @@ internal fun PreviewScreen(state: PreviewState, selectMode: (Boolean) -> Unit, r
                 }
                 item {
                     val selectedQuote = shown.quote
-                    DetailBlock("正式净值", selectedQuote?.takeIf { it.type == QuoteType.OFFICIAL }, shown)
+                    DetailBlock("正式净值", selectedQuote?.takeIf { it.type == QuoteType.OFFICIAL }, shown, state.live)
                 }
                 item {
                     val estimate = shown.quote?.takeUnless { it.type == QuoteType.OFFICIAL }
-                    DetailBlock(estimate?.type?.label ?: "估算", estimate, shown)
+                    DetailBlock(estimate?.type?.label ?: "估算", estimate, shown, state.live)
                 }
                 item {
                     Caption("净值基期、数据日期与获取时刻分别显示。估算不等同于正式净值。")
@@ -142,7 +142,7 @@ internal fun PreviewScreen(state: PreviewState, selectMode: (Boolean) -> Unit, r
 @Composable
 private fun WatchHeader(state: PreviewState, selectMode: (Boolean) -> Unit, refresh: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text("FundVal  /  R1", color = MaterialTheme.colorScheme.primary,
+        Text("FundVal  /  0.2.0", color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
         Text("蜉蝣基金预览", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Caption("观察列表 · 示例基金")
@@ -153,7 +153,7 @@ private fun WatchHeader(state: PreviewState, selectMode: (Boolean) -> Unit, refr
             }
             Caption("启用后仅向司南公开接口请求 4 个固定示例基金代码。")
         } else {
-            InfoPanel("公开行情 · 只读预览", statusText(state.refresh))
+            InfoPanel("公开行情 · 只读预览", statusText(state.refresh, state.failure))
             if (state.refresh == RefreshState.LOADING) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
@@ -164,13 +164,16 @@ private fun WatchHeader(state: PreviewState, selectMode: (Boolean) -> Unit, refr
     }
 }
 
-private fun statusText(refresh: RefreshState): String = when (refresh) {
+private fun statusText(refresh: RefreshState, failure: QuoteFailure?): String = when (refresh) {
     RefreshState.IDLE -> "点刷新获取最新可用数据。"
     RefreshState.LOADING -> "正在请求司南公开接口…"
-    RefreshState.READY -> "已取得公开数据；日期以每条行情为准。"
+    RefreshState.READY -> "已取得公开行情；具体日期见每只基金。"
+    RefreshState.UNCHANGED -> "已核对公开行情，没有新报价；保留原获取时刻。"
     RefreshState.PARTIAL -> "部分行情未更新；旧缓存和不可用项已分开标注。"
     RefreshState.OFFLINE -> "设备离线；如有数据，仅显示旧缓存。"
-    RefreshState.ERROR -> "公开行情刷新失败。如有数据，仅显示旧缓存，可重试。"
+    RefreshState.ERROR -> failure?.let {
+        "${it.kind.explanation}\n如有数据，仅显示旧缓存。诊断：${it.code}"
+    } ?: "公开行情刷新失败。如有数据，仅显示旧缓存，可重试。"
 }
 
 @Composable
@@ -191,17 +194,20 @@ private fun FundCard(fund: Fund, shown: QuoteUi, live: Boolean, onOpen: () -> Un
     Card(onClick = onOpen, modifier = Modifier.fillMaxWidth().testTag("fund-${fund.code}"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(fund.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Caption(fund.code)
-            Text(fund.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             if (quote == null) {
-                Caption("行情不可用")
+                Caption("行情不可用 · 暂无可展示数据")
             } else {
-                val qualifier = qualifier(shown, quote, live)
-                Caption(quote.type.label + (qualifier?.let { " · $it" } ?: ""))
+                val dateLabel = if (quote.type == QuoteType.QDII) "目标净值日" else "数据日期"
+                Caption(quote.type.label + " · " + dateLabel + " " + quote.asOf)
                 Text(formatChange(quote.change), style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag("change-${fund.code}"))
-                Caption("数据日期 ${quote.asOf} · ${if (quote.type == QuoteType.OFFICIAL) "净值" else "估算净值"} ${formatNav(quote.nav)}")
+                    modifier = Modifier.testTag("change-" + fund.code))
+                val valueLabel = if (quote.type == QuoteType.OFFICIAL) "净值" else "估算净值"
+                Caption(valueLabel + " " + formatNav(quote.nav) + " · " + sourceLabel(quote.source))
+                val tags = quoteTags(shown, quote, live, LocalDate.now(chinaZone))
+                if (tags.isNotEmpty()) Caption(tags.joinToString(" · "))
             }
         }
     }
@@ -210,7 +216,7 @@ private fun FundCard(fund: Fund, shown: QuoteUi, live: Boolean, onOpen: () -> Un
 private val receivedTime = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(chinaZone)
 
 @Composable
-private fun DetailBlock(title: String, quote: Quote?, shown: QuoteUi) {
+private fun DetailBlock(title: String, quote: Quote?, shown: QuoteUi, live: Boolean) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -218,7 +224,8 @@ private fun DetailBlock(title: String, quote: Quote?, shown: QuoteUi) {
                 Caption("暂无此类行情")
                 return@Column
             }
-            qualifier(shown, quote, shown.received != null)?.let { Caption(it) }
+            val tags = quoteTags(shown, quote, live, LocalDate.now(chinaZone))
+            if (tags.isNotEmpty()) Caption(tags.joinToString(" · "))
             Text(formatChange(quote.change), style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             Caption("${if (quote.type == QuoteType.OFFICIAL) "净值" else "估算净值"} ${formatNav(quote.nav)}")
@@ -226,24 +233,10 @@ private fun DetailBlock(title: String, quote: Quote?, shown: QuoteUi) {
             Caption("${if (quote.type == QuoteType.QDII) "目标净值日" else "数据日期"}：${quote.asOf}")
             Caption("净值基期：${quote.baseDate ?: "—"} · ${formatNav(quote.baseNav)}")
             Caption("源报价时间（北京）：${quote.observed ?: "—"}")
-            Caption("该条数据获取时刻（北京）：${shown.received?.let(receivedTime::format) ?: "—"}")
+            Caption("该条数据首次获取（北京）：${shown.received?.let(receivedTime::format) ?: "—"}")
             Caption("来源：${sourceLabel(quote.source)}")
         }
     }
-}
-
-private fun qualifier(shown: QuoteUi, quote: Quote, live: Boolean): String? = when {
-    shown.cached -> "旧缓存"
-    quote.sourceStatus == "stale" -> "源行情过期"
-    live && quote.type != QuoteType.OFFICIAL && quote.asOf < LocalDate.now(chinaZone) -> "历史估算"
-    quote.sourceStatus == "delayed" -> "源行情有延迟"
-    live && quote.type == QuoteType.INTRADAY && quote.observed?.length == 10 -> "源仅提供日期"
-    else -> null
-}
-
-private fun sourceLabel(source: String) = when (source) {
-    "eastmoney_official_nav" -> "东方财富正式净值 / 司南公开接口"
-    else -> source
 }
 
 @Composable

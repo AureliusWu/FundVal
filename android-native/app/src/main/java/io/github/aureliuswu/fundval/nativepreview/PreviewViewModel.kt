@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -12,7 +13,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONException
 import java.io.IOException
 import java.time.Instant
 
@@ -37,7 +37,7 @@ internal class PreviewViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectMode(public: Boolean) {
         if (public == mutable.value.live) return
-        prefs.edit().putBoolean("public_mode", public).apply()
+        prefs.edit { putBoolean("public_mode", public) }
         if (public) {
             enterPublicMode()
         } else {
@@ -70,41 +70,46 @@ internal class PreviewViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun performRefresh() {
         if (!hasNetwork()) {
-            mutable.value = mutable.value.copy(refresh = RefreshState.OFFLINE, updatedCodes = emptySet())
+            mutable.value = mutable.value.copy(refresh = RefreshState.OFFLINE, updatedCodes = emptySet(), failure = null)
             return
         }
-        mutable.value = mutable.value.copy(refresh = RefreshState.LOADING, updatedCodes = emptySet())
+        mutable.value = mutable.value.copy(refresh = RefreshState.LOADING, updatedCodes = emptySet(), failure = null)
         try {
             val quotes = withContext(Dispatchers.IO) { PublicEstimates.fetch() }
-            val (merged, changed) = reconcile(mutable.value.records, quotes)
-            val write = prefs.edit()
-            changed.forEach { code ->
-                val row = merged.getValue(code)
-                write.putString("row_$code", row.raw).putLong("received_$code", row.received.toEpochMilli())
+            val previous = mutable.value.records
+            val (merged, confirmed) = reconcile(previous, quotes)
+            val changedRecords = confirmed.filter { previous[it] != merged[it] }
+            val anyNewQuote = changedRecords.any { code ->
+                val old = previous[code]
+                old == null || !sameQuoteObservation(old.quote, merged.getValue(code).quote)
             }
-            if (changed.isNotEmpty()) write.apply()
+            if (changedRecords.isNotEmpty()) prefs.edit {
+                changedRecords.forEach { code ->
+                    val row = merged.getValue(code)
+                    putString("row_$code", row.raw)
+                    putLong("received_$code", row.received.toEpochMilli())
+                }
+            }
             val online = hasNetwork()
             mutable.value = mutable.value.copy(
                 records = merged,
-                updatedCodes = if (online) changed else emptySet(),
+                updatedCodes = if (online) confirmed else emptySet(),
                 refresh = when {
                     !online -> RefreshState.OFFLINE
-                    changed.size == publicFunds.size -> RefreshState.READY
-                    else -> RefreshState.PARTIAL
-                }
+                    confirmed.size != publicFunds.size -> RefreshState.PARTIAL
+                    !anyNewQuote -> RefreshState.UNCHANGED
+                    else -> RefreshState.READY
+                },
+                failure = null
             )
-        } catch (_: IOException) {
-            refreshFailed()
-        } catch (_: JSONException) {
-            refreshFailed()
+        } catch (error: IOException) {
+            val online = hasNetwork()
+            mutable.value = mutable.value.copy(
+                refresh = if (online) RefreshState.ERROR else RefreshState.OFFLINE,
+                updatedCodes = emptySet(),
+                failure = if (online) classifyNetworkFailure(error) else null
+            )
         }
-    }
-
-    private fun refreshFailed() {
-        mutable.value = mutable.value.copy(
-            refresh = if (hasNetwork()) RefreshState.ERROR else RefreshState.OFFLINE,
-            updatedCodes = emptySet()
-        )
     }
 
     private fun hasNetwork() = connectivity.activeNetwork != null
@@ -113,9 +118,9 @@ internal class PreviewViewModel(app: Application) : AndroidViewModel(app) {
         val current = mutable.value
         if (!current.live || current.refresh == RefreshState.LOADING) return
         if (!hasNetwork()) {
-            mutable.value = current.copy(refresh = RefreshState.OFFLINE, updatedCodes = emptySet())
+            mutable.value = current.copy(refresh = RefreshState.OFFLINE, updatedCodes = emptySet(), failure = null)
         } else if (current.refresh == RefreshState.OFFLINE) {
-            mutable.value = current.copy(refresh = RefreshState.IDLE)
+            mutable.value = current.copy(refresh = RefreshState.IDLE, failure = null)
         }
     }
 

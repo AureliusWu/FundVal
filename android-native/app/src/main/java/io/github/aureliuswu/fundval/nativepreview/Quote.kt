@@ -38,13 +38,14 @@ internal data class Quote(
     val sourceStatus: String? = null,
 )
 internal data class QuoteRecord(val fundCode: String, val quote: Quote, val received: Instant, val raw: String)
-internal enum class RefreshState { IDLE, LOADING, READY, PARTIAL, OFFLINE, ERROR }
+internal enum class RefreshState { IDLE, LOADING, READY, UNCHANGED, PARTIAL, OFFLINE, ERROR }
 internal data class QuoteUi(val quote: Quote?, val cached: Boolean, val received: Instant?)
 internal data class PreviewState(
     val live: Boolean = false,
     val records: Map<String, QuoteRecord> = emptyMap(),
     val updatedCodes: Set<String> = emptySet(),
     val refresh: RefreshState = RefreshState.IDLE,
+    val failure: QuoteFailure? = null,
 ) {
     val funds get() = if (live) publicFunds else demoFunds
     fun quoteFor(fund: Fund): QuoteUi {
@@ -77,7 +78,22 @@ internal fun formatChange(value: BigDecimal?): String {
     }
 }
 
-internal fun formatNav(value: BigDecimal?): String =
-    value?.setScale(4, RoundingMode.HALF_UP)?.let {
-        if (it.signum() == 0) "<0.0001" else it.toPlainString()
-    } ?: "—"
+internal fun formatNav(value: BigDecimal?): String = value?.toPlainString() ?: "—"
+
+internal fun sourceLabel(source: String) = when (source) {
+    "eastmoney_official_nav" -> "东方财富 · 司南公开接口"
+    "eastmoney_fundgz", "eastmoney_fundgz_js", "eastmoney_jsonp" -> "东方财富 · 司南公开接口"
+    "合成样本" -> "合成样本"
+    else -> "司南公开接口"
+}
+
+internal fun quoteTags(shown: QuoteUi, quote: Quote, live: Boolean, today: LocalDate): List<String> =
+    buildList {
+        if (shown.cached) add("旧缓存")
+        when (quote.sourceStatus) {
+            "stale" -> add("源行情过期")
+            "delayed" -> add("源行情有延迟")
+        }
+        if (live && quote.type != QuoteType.OFFICIAL && quote.asOf < today) add("历史估算")
+        if (live && quote.type == QuoteType.INTRADAY && quote.observed?.length == 10) add("源仅提供日期")
+    }

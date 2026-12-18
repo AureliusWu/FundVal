@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
+import java.time.Instant
 import org.junit.Rule
 import org.junit.Test
 
@@ -33,5 +34,23 @@ class PreviewScreenTest {
         compose.onNodeWithTag("preview-watchlist").performScrollToNode(hasTestTag("fund-000001"))
         compose.onNodeWithTag("fund-000001").assertIsDisplayed()
         compose.onNodeWithText("0.00%").assertDoesNotExist()
+    }
+    @Test fun actualAndroidParserAndListShowOfficialDateSourcePrecisionAndOldCache() {
+        val response = """{"schema_version":2,"status":"degraded","items":[
+           {"code":"000001","kind":"official_nav","status":"stale","source":"eastmoney_official_nav",
+            "value_date":"2026-09-29","value_nav":1.230,"base_nav_date":"2026-09-28","value_change":0}
+        ]}"""
+        val records = parsePublicResponse(200, "application/json", { response }) {
+            Instant.parse("2026-09-30T06:00:00Z")
+        }
+        compose.setContent {
+            FundValTheme { PreviewScreen(PreviewState(live = true, records = records, refresh = RefreshState.ERROR,
+                failure = QuoteFailure(FailureKind.TIMEOUT)), {}, {}) }
+        }
+        compose.onNodeWithText("诊断：TIMEOUT", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("preview-watchlist").performScrollToNode(hasTestTag("fund-000001"))
+        compose.onNodeWithText("正式净值 · 数据日期 2026-09-29").assertIsDisplayed()
+        compose.onNodeWithText("净值 1.230 · 东方财富 · 司南公开接口").assertIsDisplayed()
+        compose.onNodeWithText("旧缓存 · 源行情过期").assertIsDisplayed()
     }
 }

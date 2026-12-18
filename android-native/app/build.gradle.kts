@@ -11,13 +11,16 @@ android {
         applicationId = "io.github.aureliuswu.fundval.nativepreview"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-preview"
+        versionCode = 2
+        versionName = "0.2.0-preview"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildTypes.named("debug") {
+        if (providers.gradleProperty("previewUnsigned").orNull == "true") signingConfig = null
     }
     buildFeatures { compose = true }
 }
@@ -38,7 +41,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.ui:ui")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20250107")
+    implementation("com.google.code.gson:gson:2.11.0")
     androidTestImplementation(compose)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.6.2")
