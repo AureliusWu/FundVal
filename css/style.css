@@ -144,6 +144,7 @@ html, body {
   letter-spacing: -.01em;
 }
 .index-change { font-size: 10px; font-variant-numeric: tabular-nums; font-weight: 500; }
+.index-gold-detail { font-size: 10px; color: var(--muted); white-space: nowrap; }
 .index-change.up   { color: var(--up); }
 .index-change.down { color: var(--down); }
 .index-change.flat { color: var(--flat); }

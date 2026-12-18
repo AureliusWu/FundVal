@@ -20,6 +20,7 @@ function classifyRequest(url) {
   if (url.hostname === 'fund.eastmoney.com' && /^\/pingzhongdata\/\d{6}\.js$/.test(path)) return 'nav';
   if (url.hostname === 'push2.eastmoney.com' && path.endsWith('/ulist.np/get')) return 'eastmoneySecurities';
   if (url.hostname === 'push2.eastmoney.com' && path.endsWith('/stock/get')) return 'gold';
+  if (url.hostname === 'push2his.eastmoney.com' && path.endsWith('/stock/kline/get')) return 'goldDaily';
   if (url.hostname === 'qt.gtimg.cn') return 'tencent';
   return url.origin === ORIGIN ? 'static' : 'blocked';
 }
@@ -156,9 +157,13 @@ async function installHarness(context, options = {}) {
           f3: change, f124: Date.parse(FIXED_TIME) / 1000 };
       }) } });
     }
+    if (category === 'goldDaily') {
+      if (state.failAll || !options.dailyGold) return route.abort('failed');
+      return json({ rc: 0, data: options.dailyGold });
+    }
     if (category === 'gold') {
-      if (state.failAll) return route.abort('failed');
-      return json({ data: { f43: 900, f60: 890, f170: 1.12, f124: Date.parse(FIXED_TIME) / 1000 } });
+      if (state.failAll || options.failGold) return route.abort('failed');
+      return json({ rc: 0, data: { f57: 'AU9999', f107: 118, f43: 900, f60: 890, f170: 1.12, f124: Date.parse(FIXED_TIME) / 1000 } });
     }
     if (category === 'tencent') {
       if (state.failAll) return route.abort('failed');
@@ -820,4 +825,31 @@ test('refresh diagnostics observe a real estimate source gate rejection without 
       completedGeneration: 4, executionSkips, cold: requestCounts('cold'), secondFailure: requestCounts('secondFailure'),
       thirdFailure: requestCounts('thirdFailure'), sourceDenied: requestCounts('sourceDenied'), summary }),
   });
+});
+
+
+test('gold ticker falls back to the same dated bar on a cold page without labeling it live', async ({ context, page }) => {
+  const h = await installHarness(context, { failGold: true, dailyGold: { code: 'AU9999', market: 118,
+    klines: ['2026-09-29,800,801.25,802,799,500,400000,0.4,-0.58,-4.65,0'] } });
+  await page.goto('/'); await h.settle(page);
+  const item = page.locator('#index-bar-inner .index-item').first();
+  await expect(item.locator('.index-price')).toHaveText('801.25');
+  await expect(item.locator('.index-change')).toHaveText('-0.58%');
+  await expect(item).toContainText('09-29 日线参考');
+  expect(h.requests('cold', 'goldDaily').map(x => new URL(x.url).searchParams.get('secid'))).toEqual(['118.AU9999']);
+  const cached = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).refreshResources['gold:AU9999'], FUND_CACHE);
+  expect(cached.payload).toMatchObject({ dailyDate: '2026-09-29', status: 'stale', observedAt: null });
+  h.state.failAll = true;
+  await page.reload(); await h.settle(page);
+  await expect(item).toContainText('09-29 日线参考');
+});
+
+test('gold ticker refuses a different contract and offers the original quote page when no cache exists', async ({ context, page }) => {
+  const h = await installHarness(context, { failGold: true, dailyGold: { code: 'iAu999', market: 118,
+    klines: ['2026-09-29,800,801.25,802,799,500,400000,0.4,0,0,0'] } });
+  await page.goto('/'); await h.settle(page);
+  const item = page.locator('#index-bar-inner .index-item').first();
+  await expect(item.locator('.index-price')).toHaveText('暂无报价');
+  await expect(item.locator('.index-change')).toHaveText('--');
+  await expect(item.getByText('查看行情')).toHaveAttribute('href', 'https://quote.eastmoney.com/q/118.AU9999.html');
 });

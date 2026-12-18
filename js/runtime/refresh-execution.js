@@ -176,8 +176,10 @@ export async function executeRefreshPlan({ context, snapshot, options = {}, prev
   const gold = acquireEntry('gold:AU9999', async () => {
     const quote = await clients.gold(context.signal, (operation) => scope.dispatch('eastmoney-security-quote', operation));
     if (!quote || quote.cached || quote.status === 'unavailable') return null;
+    const sourceDate = quote.dailyDate || chinaDateKey(parseQuoteTimestamp(quote.observedAt));
+    if (!sourceDate || sourceDate < (cached.entries['gold:AU9999']?.sourceDate || '')) return null;
     return makeRefreshResourceEntry('gold:AU9999', { ...quote, code: 'AU9999', source: 'eastmoney-security-quote' },
-      { now: now(), sourceDate: chinaDateKey(parseQuoteTimestamp(quote.observedAt)) });
+      { now: now(), sourceDate });
   }).catch(error => { if (isRefreshAbort(error, context.signal)) throw error; return cached.entries['gold:AU9999'] || null; });
   const indexUi = indices.then(entry => { scope.commitUi(() => ui.market(entry, null, { indices: true })); return entry; });
   const goldUi = gold.then(entry => { scope.commitUi(() => ui.market(null, entry, { gold: true })); return entry; });
@@ -286,7 +288,7 @@ export async function executeRefreshPlan({ context, snapshot, options = {}, prev
     })));
     if (securityPlan.goldRequired && goldEntry) {
       const quote = goldEntry.payload;
-      if (quote.status === 'current' && now() < goldEntry.expiresAt) modelQuotes.AU9999 = {
+      if (!quote.dailyDate && quote.status === 'current' && now() < goldEntry.expiresAt) modelQuotes.AU9999 = {
         price: quote.price, changePct: quote.changePct, sourceTime: formatChinaQuoteTime(parseQuoteTimestamp(quote.observedAt) / 1000) };
     }
     return { rows, securities: result?.securityQuotes || {}, modelQuotes: modelQuotes || {} };

@@ -21,7 +21,7 @@ import { normalizeQuoteDate, nullableNumber, parseQuoteTimestamp, quoteStatusRan
 import { marketClock } from './runtime/market-clock.js';
 import { createValuationPeriod } from './runtime/valuation-period.js';
 import { holdingQuoteAmounts } from './runtime/holding-quote-amounts.js';
-import { indexQuoteStatus, normalizeGoldQuote } from './runtime/index-quote.js';
+import { indexQuoteStatus, recentGoldDate } from './runtime/index-quote.js';
 import { createQuotePresentation } from './runtime/quote-presentation.js';
 import { classifyAssetKind, classifyMarketKind } from './runtime/market-session.js';
 import { RefreshCoordinator } from './runtime/refresh-runtime.js';
@@ -952,9 +952,9 @@ async function runRefresh(context, options) {
             if (cfg.source === 'gold') {
               if (!components.gold) return indexCache[index];
               const quote = goldEntry?.payload;
-              if (!quote) return loadGoldCache() || staleIndexItem(indexCache[index], cfg.name);
+              if (!quote) return loadGoldCache() || staleIndexItem(null, cfg.name);
               return { ...quote, name: cfg.name, cached: true,
-                status: Date.now() < goldEntry.expiresAt ? indexQuoteStatus(quote.observedAt) : 'stale' };
+                status: !quote.dailyDate && Date.now() < goldEntry.expiresAt ? indexQuoteStatus(quote.observedAt) : 'stale' };
             }
             if (!components.indices) return indexCache[index];
             const quote = quotes.get(cfg.code);
@@ -1714,12 +1714,14 @@ function showPagePanel(name) {
 const pageNavigation = createPageNavigation({ window, showPage: showPagePanel });
 
 // ── 指数行情条（腾讯 JSONP 仅在无同源存储权限的隔离 Bridge 内执行） ────
-// ── 黄金 AU9999 实时金价（复刻司南基金：东方财富 push2 + 持久缓存兜底） ──
+// ── 黄金 AU9999 实时金价（复刻司南基金：东方财富同合约分时、日线与持久缓存） ──
 function loadGoldCache() {
   try {
     var raw = safeGetItem(GOLD_CACHE_KEY);
     var cache = raw ? JSON.parse(raw) : null;
-    if (!cache || !Number.isFinite(cache.price)) return null;
+    if (!cache || !Number.isFinite(cache.price) || cache.price <= 0) return null;
+    const observed = parseQuoteTimestamp(cache.observedAt);
+    if (observed == null || observed > Date.now() || Date.now() - observed > 7 * 86400000) return null;
     if (Date.now() - (cache.time || 0) > 7 * 24 * 60 * 60 * 1000) return null;
     return {
       name: '黄金9999', price: cache.price, changePct: cache.changePct,
@@ -1730,31 +1732,10 @@ function loadGoldCache() {
 }
 
 
-async function fetchGoldFromEastmoneySecid(secid, signal) {
-  try {
-    var resp = await fetchWithTimeout(
-      'https://push2.eastmoney.com/api/qt/stock/get?secid=' + secid + '&fields=f43,f60,f170,f124&fltt=2&_=' + Date.now(),
-      { signal: signal },
-      TIMING.INDEX_JSONP_TIMEOUT
-    );
-    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-    var json = await resp.json();
-    return normalizeGoldQuote(json?.data);
-  } catch (error) {
-    if (signal && signal.aborted) throw error;
-    return null;
-  }
+async function fetchGoldFromEastmoney(signal, dispatch) {
+  const gold = await import('./runtime/gold-provider.js');
+  return gold.fetchGoldFromEastmoney(signal, dispatch, (url, options) => fetchWithTimeout(url, options, TIMING.INDEX_JSONP_TIMEOUT));
 }
-
-async function fetchGoldFromEastmoney(signal, dispatch = operation => operation(signal)) {
-  var secids = ['118.AU9999', '113.AU9999', '114.AU9999'];
-  for (var i = 0; i < secids.length; i++) {
-    var result = await dispatch(requestSignal => fetchGoldFromEastmoneySecid(secids[i], requestSignal));
-    if (result && Number.isFinite(result.price)) return result;
-  }
-  return null;
-}
-
 
 function staleIndexItem(item, fallbackName) {
   if (!item || !Number.isFinite(item.price)) {
@@ -1768,16 +1749,21 @@ function renderIndexBar(data) {
   var el = document.getElementById('index-bar-inner');
   if (!el || !data.length) return;
   var html = '';
-  data.forEach(function(idx) {
+  data.forEach(function(idx, i) {
+    const gold = INDEX_CONFIG[i]?.source === 'gold';
     var hasData = Number.isFinite(idx.price);
+    const daily = gold && idx.dailyDate && recentGoldDate(idx.dailyDate);
     var hasChange = Number.isFinite(idx.changePct);
     var cc = hasChange ? (idx.changePct > 0 ? 'up' : idx.changePct < 0 ? 'down' : 'flat') : '';
     var sign = hasChange && idx.changePct >= 0 ? '+' : '';
     var staleTag = idx.status === 'stale' ? '<span class="index-stale">旧</span>' : '';
     html += '<div class="index-item">';
     html += '<div class="index-name">' + esc(idx.name) + staleTag + '</div>';
-    html += '<div class="index-price">' + (hasData ? fmtIndexPrice(idx.price) : '--') + '</div>';
+    html += '<div class="index-price">' + (hasData ? (gold ? idx.price.toFixed(2) : fmtIndexPrice(idx.price)) : gold ? '暂无报价' : '--') + '</div>';
     html += '<div class="index-change ' + cc + '">' + (hasChange ? sign + fmt(idx.changePct) + '%' : '--') + '</div>';
+    if (daily) html += '<div class="index-gold-detail" title="东方财富 · 人民币/克 · 日线非实时">' + esc(idx.dailyDate.slice(5)) + ' 日线参考</div>';
+    else if (gold && hasData && idx.status === 'stale' && idx.observedAt) html += '<div class="index-gold-detail">' + new Date(parseQuoteTimestamp(idx.observedAt) + 8 * 3600000).toISOString().slice(5, 16).replace('T', ' ') + '</div>';
+    else if (gold && !hasData) html += '<a class="index-gold-detail" href="https://quote.eastmoney.com/q/118.AU9999.html" target="_blank" rel="noopener noreferrer">查看行情</a>';
     html += '</div>';
   });
   el.innerHTML = html;
