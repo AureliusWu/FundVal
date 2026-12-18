@@ -1,6 +1,6 @@
 {
   "name": "fuyu-fund",
-  "version": "16.0.3",
+  "version": "16.0.4",
   "private": true,
   "type": "module",
   "packageManager": "npm@11.9.0",

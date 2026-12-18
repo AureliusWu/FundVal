@@ -1135,3 +1135,21 @@ html[data-network="offline"] .offline-banner { display: block; font-size: 12px; 
   .sort-chip.active:hover { background: #dde9f5; color: var(--accent); }
   .edit-holdings-btn:hover { background: var(--accent); color: #fff; }
 }
+
+/* Read-only cash market hours, independent of refresh and valuation. */
+.market-hours-note {
+  margin: 8px 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 12px;
+  color: var(--muted);
+  background: var(--bg2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.market-hours-note summary {
+  padding: 8px 0;
+  cursor: pointer;
+  color: var(--accent);
+}
+.market-hours-note p { padding-bottom: 8px; }
