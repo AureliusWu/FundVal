@@ -570,7 +570,7 @@ test('real private planner and production refresh executor keep genuine zero mar
       clients: {
         indices: async codes => { assert.deepEqual(codes, indexCodes); return codes.map(code => ({ code, price: 100,
           changePct: 0, observedAt: new Date(NOW - 1000).toISOString(), status: 'current' })); },
-        gold: async (_signal, dispatch) => dispatch(async () => ({ price: 100, changePct: 0,
+        gold: async (_signal, dispatch) => dispatch(async () => ({ market: 118, price: 100, changePct: 0,
           observedAt: new Date(NOW - 1000).toISOString(), status: 'current', cached: false })),
         models: async () => [],
       },
