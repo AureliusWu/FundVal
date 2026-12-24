@@ -1152,7 +1152,11 @@ function toggleEstSort() {
 
 function updateSortBar() {
   var btn = document.getElementById('sort-est-btn');
-  if (btn) btn.textContent = '可信等级优先 · 涨跌 ' + (sortBy === 'est_change_desc' ? '↓' : '↑');
+  if (btn) {
+    const descending = sortBy === 'est_change_desc';
+    btn.textContent = '今日估算涨跌 ' + (descending ? '↓' : '↑');
+    btn.setAttribute('aria-label', '今日估算涨跌，当前' + (descending ? '降序' : '升序') + '，点击切换');
+  }
 }
 
 // ── 重仓股 ───────────────────────────────────────────────
@@ -1368,6 +1372,7 @@ function renderFundList(data) {
     ? document.activeElement.getAttribute('data-fund-toggle')
     : null;
   if (!data || data.length === 0) {
+    document.getElementById('sort-est-btn').disabled = true;
     list.innerHTML = '<div class="empty-hint">暂无持仓<br>在「持仓」页添加基金代码</div>';
     return;
   }
@@ -1377,28 +1382,72 @@ function renderFundList(data) {
     fund.quote = normalizeFundQuoteFreshness(fund, { now });
     Object.assign(fund, holdingQuoteAmounts(fund.quote, holdings.find(holding => holding.code === fund.code), now));
   });
-  var sorted = sortFunds(data);
-  var html = '';
+  // Compare actual percentages only within today's comparable intervals.
+  // Leaving reference rows in input order keeps the sort control honest.
+  const comparable = new Map();
+  const reference = [];
+  for (const fund of data) {
+    const { period, quote } = fund;
+    if (!period.isTodayEstimate || !period.comparisonKey || !Number.isFinite(quote.changePct)) {
+      reference.push(fund);
+      continue;
+    }
+    if (!comparable.has(period.comparisonKey)) comparable.set(period.comparisonKey, []);
+    comparable.get(period.comparisonKey).push(fund);
+  }
+  document.getElementById('sort-est-btn').disabled = !comparable.size;
+  let html = comparable.size ? '' : '<p class="fund-section-empty">暂无可排序的今日估算</p>';
+  for (const key of [...comparable.keys()].sort()) {
+    const group = comparable.get(key);
+    const { baseDate, targetDate } = group[0].period;
+    html += '<section aria-label="今日估算"><h2 class="fund-section-title">今日估算 · '
+      + group.length + ' 只 <span>' + esc(baseDate + ' → ' + targetDate) + '</span></h2>'
+      + renderFundCards(sortFunds(group), now) + '</section>';
+  }
+  if (reference.length) {
+    html += '<section aria-label="参考数据"><h2 class="fund-section-title">参考数据 · '
+      + reference.length + ' 只 <span>不参与今日排序</span></h2>'
+      + renderFundCards(reference, now) + '</section>';
+  }
+  list.innerHTML = html;
+  if (focusedToggleCode) {
+    requestAnimationFrame(function() {
+      var target = document.querySelector('[data-fund-toggle="' + focusedToggleCode + '"]');
+      if (target) target.focus({ preventScroll: true });
+    });
+  }
+  updateSortBar();
+}
 
-  sorted.forEach(function(f) {
+function renderFundCards(funds, now) {
+  var html = '';
+  funds.forEach(function(f) {
     var presentation = createQuotePresentation(f.quote, { now, shares: f.shares, period: f.period });
     var displayChange = displayChangeOf(f);
-    var hasEst = Number.isFinite(displayChange);
+    var hasEst = Boolean(f.period.comparisonKey) && Number.isFinite(displayChange);
     var cc = hasEst ? (displayChange > 0 ? 'up' : displayChange < 0 ? 'down' : 'flat') : '';
     var sign = hasEst && displayChange >= 0 ? '+' : '';
     var hasToday = Number.isFinite(f.today_profit);
     var hasProfit = Number.isFinite(f.total_profit);
     var hasRate = Number.isFinite(f.total_profit_rate);
     var estimateLabel = presentation.kindLabel;
-    var latestOfficialDate = presentation.officialNavDate || f.nav_date || '待更新';
-    var targetNavHtml = presentation.targetNavLabel
-      ? ' · 目标净值 ' + esc(presentation.targetNavLabel)
-      : '';
+    var isOfficial = f.quote.valueKind === 'official_nav' && f.quote.status !== 'unavailable';
+    var officialDate = isOfficial
+      ? (f.period.targetDate || presentation.officialNavDate)
+      : presentation.officialNavDate;
     var trustHtml = presentation.trustText
       ? '<span class="quote-trust-copy">' + esc(presentation.trustText) + '</span>'
       : '';
     var currentNavValue = f.quote && Number.isFinite(f.quote.value) ? f.quote.value : null;
     var baseNavValue = Number.isFinite(f.primary_base_nav) ? f.primary_base_nav : null;
+    var officialPoint = isOfficial && !hasEst && currentNavValue != null && f.period.periodKind !== 'unavailable';
+    var metric = hasEst ? sign + fmt(displayChange) + '%' : officialPoint ? fmtQuoteNav(currentNavValue) : '--';
+    var metricLabel = isOfficial ? (hasEst ? '正式净值涨跌' : '正式单位净值')
+      : hasEst ? f.period.displayLabel : f.period.isTodayEstimate ? '今日估算涨跌暂无数据' : '暂无可比涨跌';
+    var officialLine = officialDate && f.period.periodKind !== 'unavailable'
+      ? '<span class="fund-official">正式净值日 <time datetime="' + esc(officialDate) + '">' + esc(officialDate) + '</time></span>' : '';
+    var targetLine = !isOfficial && hasEst && !f.period.isTodayEstimate
+      ? '<span class="fund-official">估算目标 ' + esc(f.period.targetDate) + '</span>' : '';
 
     var profitRateHtml = hasRate
       ? ' <span class="profit-rate ' + (f.total_profit_rate >= 0 ? 'up' : 'down') + '">' + (f.total_profit_rate >= 0 ? '+' : '') + fmt(f.total_profit_rate) + '%</span>'
@@ -1414,8 +1463,8 @@ function renderFundList(data) {
     html += '<article class="fund-card ' + cc + (isExpanded ? ' expanded' : '') + (isWatchOnly ? ' watch-only' : '') + '">';
     html += '<button type="button" class="fund-card-toggle" id="' + toggleId + '" data-action="toggle-fund" data-fund-toggle="' + esc(f.code) + '" aria-expanded="' + (isExpanded ? 'true' : 'false') + '" aria-controls="' + detailId + '" title="' + (isExpanded ? '收起数据说明与详情' : '展开数据说明与详情') + '">';
     html += '<span class="fund-main">';
-    html += '<span class="fund-id"><span class="fund-name">' + esc(f.name || f.code) + watchTag + '</span><span class="fund-code">' + esc(f.code) + ' · 最新正式净值 ' + esc(latestOfficialDate) + targetNavHtml + '</span></span>';
-    html += '<span class="fund-est"><span class="fund-pct ' + cc + '">' + (hasEst ? sign + fmt(displayChange) + '%' : '--') + '</span><span class="quote-binding"><span class="quote-kind">' + esc(presentation.kindLabel) + '</span><span aria-hidden="true">·</span><span class="quote-time">' + esc(presentation.dataTimeLabel) + '</span></span><span class="quote-trust"><span class="quote-status ' + presentation.statusClass + '">' + esc(presentation.statusLabel) + '</span>' + trustHtml + '</span></span>';
+    html += '<span class="fund-id"><span class="fund-name">' + esc(f.name || f.code) + watchTag + '</span><span class="fund-code">' + esc(f.code) + '</span>' + officialLine + targetLine + '</span>';
+    html += '<span class="fund-est"><span class="quote-metric">' + esc(metricLabel) + '</span><span class="fund-pct ' + cc + '">' + metric + '</span><span class="quote-binding"><span class="quote-kind">' + esc(presentation.kindLabel) + '</span><span class="quote-time">' + esc(presentation.dataTimeLabel) + '</span></span><span class="quote-trust"><span class="quote-status ' + presentation.statusClass + '">' + esc(presentation.statusLabel) + '</span>' + trustHtml + '</span></span>';
     html += '<span class="fund-nav"><span class="nav-cur">' + fmtQuoteNav(currentNavValue) + '</span><span class="nav-prev">' + fmtQuoteNav(baseNavValue) + '</span></span>';
     html += '</span></button>';
 
@@ -1526,16 +1575,7 @@ function renderFundList(data) {
     html += '</article>';
   });
 
-  list.innerHTML = html;
-
-  if (focusedToggleCode) {
-    requestAnimationFrame(function() {
-      var target = document.querySelector('[data-fund-toggle="' + focusedToggleCode + '"]');
-      if (target) target.focus({ preventScroll: true });
-    });
-  }
-
-  updateSortBar();
+  return html;
 }
 
 function fmt(n)  { return isNaN(n) ? '--' : Number(n).toFixed(2); }

@@ -49,11 +49,12 @@
 
 <div class="page active" id="page-market">
   <div class="sort-bar" id="sort-bar">
-    <button class="sort-chip active" id="sort-est-btn" type="button" data-action="toggle-sort">可信等级优先 · 涨跌 ↓</button>
+    <button class="sort-chip active" id="sort-est-btn" type="button" data-action="toggle-sort" aria-describedby="sort-scope" disabled>今日估算涨跌 ↓</button>
+    <span id="sort-scope">同区间内先看可信等级，再按涨跌排序</span>
   </div>
   <div class="fund-list-head" aria-hidden="true">
     <span>名称 / 代码</span>
-    <span>当前显示涨跌</span>
+    <span>估算 / 参考数据</span>
     <span>显示值 / 基准净值</span>
   </div>
   <div class="fund-list" id="fund-list">
