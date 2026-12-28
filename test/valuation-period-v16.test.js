@@ -146,15 +146,15 @@ test('v16 a known mainland exchange holiday cannot be labeled as a today estimat
 });
 
 test('v16 an expired calendar is unverified, while an explicitly bound period does not invent trading-day proof', () => {
-  const now = Date.parse('2027-01-04T05:24:00Z');
+  const now = Date.parse('2028-01-04T05:24:00Z');
   const calendar = marketClock('cn', now);
   assert.equal(calendar.calendarStatus, 'unverified');
   assert.equal(calendar.calendarVersion, null);
   assert.equal(calendar.isTradingDay, null);
-  const result = period({ market: 'cn', baseNavDate: '2027-01-01', targetDate: '2027-01-04' }, { now });
+  const result = period({ market: 'cn', baseNavDate: '2028-01-03', targetDate: '2028-01-04' }, { now });
   assert.equal(result.isTodayInChina, true);
   assert.equal(result.isTodayEstimate, false);
-  assert.equal(result.targetDate, '2027-01-04');
+  assert.equal(result.targetDate, '2028-01-04');
   assert.equal(Object.hasOwn(result, 'calendarStatus'), false);
 });
 

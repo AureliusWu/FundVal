@@ -113,7 +113,7 @@ test('installed calendar copies are immune to caller mutation and invalid replac
     assert.equal(marketClock('cn', now).marketState, 'open');
     assert.equal(installMarketCalendars(input), false);
     assert.equal(marketClock('cn', now).marketState, 'open');
-    const expired = marketClock('cn', Date.parse('2027-01-04T02:00:00Z'));
+    const expired = marketClock('cn', Date.parse('2028-01-04T02:00:00Z'));
     assert.equal(expired.calendarStatus, 'unverified');
     assert.equal(expired.isTradingDay, null);
   } finally {
