@@ -69,8 +69,8 @@ test('diagnostics uses the same verified mainland holiday as the home market clo
   assert.equal(view.writes(), 0);
 });
 
-test('expired 2027 and missing exchange calendars cannot claim verified open sessions', async t => {
-  const at = Date.parse('2027-01-04T02:00:00Z');
+test('expired 2028 and missing exchange calendars cannot claim verified open sessions', async t => {
+  const at = Date.parse('2028-01-04T02:00:00Z');
   t.mock.timers.enable({ apis: ['Date'], now: at });
   const view = harness(t, { holdings: [
     { name: 'Synthetic mainland mixed fund' }, { name: '恒生指数' }, { name: '日经指数' }, { name: '韩国指数' },
@@ -113,12 +113,33 @@ test('injected invalid clock remains unknown instead of using host wall time', a
 });
 
 test('unverified diagnostics does not renew offline caches or revive stale source health', async t => {
-  const at = Date.parse('2027-01-04T02:00:00Z');
+  const at = Date.parse('2028-01-04T02:00:00Z');
   t.mock.timers.enable({ apis: ['Date'], now: at });
   const view = harness(t, { now: () => at, online: false, storageFails: true });
   const summary = await view.center.refreshDiagnosticsCenter();
   assert.match(summary, /网络：离线（缓存一律按旧数据处理）/);
   assert.match(summary, /当前市场：cn 未知/);
   assert.match(summary, /eastmoney-official-nav cooldown/);
+  assert.equal(view.writes(), 0);
+});
+
+test('2027 verified mainland and Japan sessions are distinguishable from missing exchange calendars', async t => {
+  const at = Date.parse('2027-01-04T02:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now: at });
+  const view = harness(t, { holdings: [
+    { name: 'Synthetic mainland mixed fund' }, { name: '恒生指数' }, { name: '日经指数' }, { name: '韩国指数' },
+  ] });
+  const summary = await view.center.refreshDiagnosticsCenter();
+  assert.match(summary, /当前市场：cn 交易中；hk 未知；jp 交易中；kr 未知/);
+  for (const market of ['cn', 'jp']) {
+    const clock = assertMarket(summary, market, at);
+    assert.equal(clock.calendarStatus, 'valid');
+    assert.equal(clock.isTradingDay, true);
+  }
+  for (const market of ['hk', 'kr']) {
+    const clock = assertMarket(summary, market, at);
+    assert.equal(clock.calendarStatus, 'unverified');
+    assert.equal(clock.isTradingDay, null);
+  }
   assert.equal(view.writes(), 0);
 });

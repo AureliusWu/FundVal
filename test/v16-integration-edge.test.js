@@ -170,10 +170,10 @@ test('v16 integration: a held cache snapshot becomes stale at render time after 
 });
 
 test('v16 integration: an expired China exchange calendar cannot authorize a daily notification', () => {
-  const now = Date.parse('2027-01-06T06:00:00Z');
+  const now = Date.parse('2028-01-06T06:00:00Z');
   const quote = liveQuote({
-    market: 'cn', status: 'delayed', baseNavDate: '2027-01-05', targetDate: '2027-01-06',
-    observedAt: '2027-01-06T13:59:00+08:00', fetchedAt: '2027-01-06T05:59:30.000Z',
+    market: 'cn', status: 'delayed', baseNavDate: '2028-01-05', targetDate: '2028-01-06',
+    observedAt: '2028-01-06T13:59:00+08:00', fetchedAt: '2028-01-06T05:59:30.000Z',
   });
   const clock = marketClock('cn', now);
   assert.equal(clock.calendarStatus, 'unverified');
